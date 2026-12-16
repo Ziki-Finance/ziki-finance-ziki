@@ -70,6 +70,7 @@ export const createTicketSchema = createBugSchema
  * with Ziki's LLM writing the title and description up first, charged to the organisation's daily LLM allowance.
  */
 export async function createAgentTicket(agent: AgentContext, request: NextRequest, options: { llmStructured?: boolean } = {}) {
+  const requestedAt = new Date();
   const { llmStructured = false } = options;
   const { body, files } = await agentCallBody(agent, request, "issues.create");
   // A recording on its own is a report: the rest is written from what it says.
@@ -143,7 +144,7 @@ export async function createAgentTicket(agent: AgentContext, request: NextReques
     acknowledgeSimilar: input.acknowledgeSimilar ?? request.nextUrl.searchParams.get("acknowledgeSimilar") ?? undefined,
     // Only after every check (replay, type, similar titles) passes, so a refused or replayed request never pays.
     ...(llmStructured && !skipLlm && !voice
-      ? { prepare: async () => { llm.outcome = await structureForAgent(agent, scope.organisationId, input); } }
+      ? { prepare: async () => { llm.outcome = await structureForAgent(agent, scope.organisationId, input, requestedAt); } }
       : {}),
     ...(files.length ? { transaction: FILE_TRANSACTION } : {}),
     insert: async (tx, policy) => {
@@ -193,7 +194,7 @@ export async function createAgentTicket(agent: AgentContext, request: NextReques
       }
       const stored = await storeCallFiles(tx, files, { uploaderId: agent.ownerId, organisationId: scope.organisationId, bugId: ticket.id });
       if (!severity && track === "product") {
-        const queued = await queueAudio(tx, ticket.id, null, stored, voice);
+        const queued = await queueAudio(tx, ticket.id, null, stored, voice, requestedAt);
         if (voice && !queued) throw new IssueApiError(422, "This recording cannot be sent for transcription.");
       }
       await audit(agent, "issue.created", `issue:${ticket.id}`, { beneficiaryUserId, number: ticket.number }, { db: tx, bugId: ticket.id });
@@ -221,7 +222,7 @@ export async function createAgentTicket(agent: AgentContext, request: NextReques
   // #jev-review: Jev judges the new ticket now: Open, or held for review. Never on a replay (it was judged when first
   // filed) or an already-vetted filing (it is Open already). Never fails the request.
   if (result.status === 201 && !result.replayed && !input.alreadyVetted && !voice) {
-    await reviewNewTicket(result.ticketId, { organisationId: scope.organisationId, agentId: agent.agentId });
+    await reviewNewTicket(result.ticketId, { organisationId: scope.organisationId, agentId: agent.agentId }, requestedAt);
   }
   // A reused key can refer to another project; never return an out-of-scope ticket.
   const issue = await readAgentIssue(scope, result.ticketId, agent);
@@ -239,8 +240,8 @@ export async function createAgentTicket(agent: AgentContext, request: NextReques
  * #llm-budget: the LLM call for `POST /api/v1/issues/llm-structured`. Anything but a write-up (or a body already in the
  * standard headings, saved as sent) refuses the request: nothing is created, and the key is free for a retry.
  */
-async function structureForAgent(agent: AgentContext, organisationId: string, input: { title: string; description: string }): Promise<StructuringOutcome> {
-  const outcome = await structureIdea({ title: input.title, description: input.description }, { organisationId, agentId: agent.agentId });
+async function structureForAgent(agent: AgentContext, organisationId: string, input: { title: string; description: string }, requestedAt: Date): Promise<StructuringOutcome> {
+  const outcome = await structureIdea({ title: input.title, description: input.description }, { organisationId, agentId: agent.agentId }, requestedAt);
   if (outcome.status === "structured" || (outcome.status === "skipped" && outcome.reason === "already_structured")) return outcome;
   if (outcome.status === "budget_exhausted") {
     const message = llmBudgetExhaustedMessage();
@@ -297,7 +298,7 @@ async function llmJson(
     };
   }
   if (voice) return { structured: false, queued: true, usage: null, charged: false, budget };
-  if (outcome?.status === "structured") return { structured: true, skipped: null, usage: usageJson(outcome.usage), charged: true, budget };
+  if (outcome?.status === "structured") return { structured: true, skipped: null, usage: outcome.usage ? usageJson(outcome.usage) : null, charged: true, budget };
   return { structured: false, skipped: skipped ?? "already_structured", usage: null, charged: false, budget };
 }
 

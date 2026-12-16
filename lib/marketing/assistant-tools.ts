@@ -19,9 +19,9 @@ export type GenericTool<C, R> = ToolSpec & {
   run(input: unknown, context: C, run: R): Promise<string>;
 };
 
-/** The tool's input schema, as the model sees it. */
-export function toolParameters(definition: ToolSpec): Record<string, unknown> {
-  const { $schema: _schema, ...parameters } = z.toJSONSchema(definition.input) as Record<string, unknown>;
+/** The tool's input schema, as the model sees it (a JSON Schema object). */
+export function toolParameters(definition: ToolSpec): { type: "object"; [key: string]: unknown } {
+  const { $schema: _schema, ...parameters } = z.toJSONSchema(definition.input) as { type: "object"; [key: string]: unknown };
   void _schema;
   return parameters;
 }

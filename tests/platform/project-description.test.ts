@@ -16,7 +16,8 @@ beforeEach(() => {
 it("authorises an owner and returns a draft without writing a description", async () => {
   expect(await generateProjectDescriptionAction({ slug: "atlas", details: "A shared team planner" })).toEqual({ ok: true, description: "Atlas helps teams plan their shared work." });
   expect(mocks.project).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: "atlas", organisationId: "org", archivedAt: null, organisation: { archivedAt: null } } }));
-  expect(mocks.generate).toHaveBeenCalledWith(expect.objectContaining({ details: "A shared team planner" }));
+  // Charged to the organisation and the owner who asked, dated when they asked.
+  expect(mocks.generate).toHaveBeenCalledWith(expect.objectContaining({ details: "A shared team planner" }), { organisationId: "org", userId: "owner" }, expect.any(Date));
 });
 it("blocks non-admins before reading project data or calling AI", async () => {
   mocks.admin.mockResolvedValue(false);

@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isTooThinToStructure } from "../../scripts/agents/structure-drafts";
-import { askIntakeQuestions, confirmIntake, isWaitingOnReporter, parseIntakeQuestions } from "@/lib/intake";
+import { answerIntakeQuestion, askIntakeQuestions, confirmIntake, defaultIntakeQuestions, isTooThinToAct, isWaitingOnReporter } from "@/lib/intake";
 
 /**
  * Filing a ticket (#441, #one-ticket): one create per idempotency key, a
@@ -626,22 +625,34 @@ describe("follow-up questions on a thin request (#754)", () => {
   const request = { title: "Broken", description: "my site is broken" };
 
   it("asks only when the request is too thin to act on", () => {
-    expect(isTooThinToStructure("my site is broken")).toBe(true);
-    expect(isTooThinToStructure("On https://example.com/shop the Buy button does nothing when I press it twice.")).toBe(false);
+    expect(isTooThinToAct("my site is broken")).toBe(true);
+    expect(isTooThinToAct("On https://example.com/shop the Buy button does nothing when I press it twice.")).toBe(false);
   });
 
-  it("asks at most three plain questions, never Ziki's terms or technical detail", () => {
-    const questions = parseIntakeQuestions(JSON.stringify([
-      "Which page is it on? Paste the link.",
-      "Can you link the pull request?",
-      "Which browser version do you use?",
-      "What did you expect to see, and what did you see instead?",
-      "Can you add a screenshot?",
-      "When did it start?",
-    ]), request);
-    expect(questions).toEqual(["Which page is it on? Paste the link.", "What did you expect to see, and what did you see instead?", "Can you add a screenshot?"]);
-    // No usable questions from the model: the plain defaults.
-    expect(parseIntakeQuestions("Sorry, I can't.", request)).toHaveLength(3);
+  it("asks the fixed plain questions, no link question when they gave one", () => {
+    expect(defaultIntakeQuestions(request)).toEqual(["Which page is it on? Paste the link.", "What did you expect to see, and what did you see instead?", "Can you add a screenshot of it?"]);
+    expect(defaultIntakeQuestions({ title: "Broken", description: "https://example.com is broken" })).toHaveLength(2);
+  });
+
+  it("puts the answers under the request when the last one comes in, and asks the reporter to confirm", async () => {
+    const row = {
+      id: "ticket-1", status: "feedback", reporterId: "ada", beneficiaryUserId: "ada", intakeState: "asking", intakeAskedAt: null, intakeRemindedAt: null, intakeSummary: null,
+      title: "Broken site.", description: "my site is broken",
+      intakeQuestions: [
+        { id: "q1", position: 1, question: "Which page?", answer: "The shop", attachmentId: null, answeredAt: new Date(), answeredByAgentId: null },
+        { id: "q2", position: 2, question: "What happens?", answer: null, attachmentId: null, answeredAt: null, answeredByAgentId: null },
+      ],
+    };
+    const update = vi.fn(async ({ data }: { data: Record<string, unknown> }) => Object.assign(row, data));
+    const db = {
+      bug: { findFirst: vi.fn(async () => row), findUnique: vi.fn(async () => row), findUniqueOrThrow: vi.fn(async () => row), update },
+      intakeQuestion: { update: vi.fn(async () => ({})) },
+    };
+    await answerIntakeQuestion(db as never, "ticket-1", { userId: "ada", agentId: null }, { position: 2, answer: "Nothing loads" });
+    const data = update.mock.calls[0]![0].data as { intakeState: string; intakeSummary: string; description: string };
+    expect(data.intakeState).toBe("confirming");
+    expect(data.intakeSummary).toBe("Here's what we'll fix: Broken site.");
+    expect(data.description).toContain("Q: What happens?\nA: Nothing loads");
   });
 
   it("asks once, and shows Waiting on you after 72 hours", async () => {
@@ -659,8 +670,8 @@ describe("follow-up questions on a thin request (#754)", () => {
     expect(isWaitingOnReporter("confirming", asked, new Date("2026-12-09T00:00:00Z"))).toBe(false);
   });
 
-  it("moves on only when the reporter confirms the write-up", async () => {
-    const row = { id: "ticket-1", status: "feedback", reporterId: "ada", beneficiaryUserId: "ada", intakeState: "answered", intakeAskedAt: null, intakeRemindedAt: null, intakeSummary: null, intakeQuestions: [] };
+  it("moves on only when the reporter confirms", async () => {
+    const row = { id: "ticket-1", status: "feedback", reporterId: "ada", beneficiaryUserId: "ada", intakeState: "asking", intakeAskedAt: null, intakeRemindedAt: null, intakeSummary: null, intakeQuestions: [] };
     const db = {
       bug: {
         findFirst: vi.fn(async () => row),

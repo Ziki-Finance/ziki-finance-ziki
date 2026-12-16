@@ -33,7 +33,7 @@ export function IntakeChat({ bugId, intake, isReporter }: { bugId: string; intak
     });
   };
 
-  const asking = view.state === "asking" || view.state === "answered";
+  const asking = view.state === "asking";
   const percent = view.total ? Math.round((view.answered / view.total) * 100) : 0;
 
   return (
@@ -98,9 +98,6 @@ export function IntakeChat({ bugId, intake, isReporter }: { bugId: string; intak
           </li>
         ))}
       </ol>
-      {view.state === "answered" ? (
-        <p className="m-0 mt-4 text-sm text-zk-muted">Thanks! We&apos;re writing it up from your answers; it shows here in a minute.</p>
-      ) : null}
       {view.state === "confirming" && view.summary ? (
         <div className="mt-4 flex flex-col gap-2 rounded-xl bg-zk-tint p-3">
           <p className="m-0 text-sm font-semibold text-zk-text">{view.summary} {isReporter ? "Looks right?" : null}</p>

@@ -40,6 +40,7 @@ export async function chatWithTicketAction(
   attached: File[] = [],
   history: { role: "user" | "assistant"; text: string }[] = [],
 ): Promise<TicketChatResult> {
+  const requestedAt = new Date();
   const found = await ticketFor(bugId);
   if ("error" in found) return { error: found.error! };
   const body = String(text ?? "").trim().slice(0, CHAT_MESSAGE_MAX);
@@ -55,6 +56,7 @@ export async function chatWithTicketAction(
     userId: found.user.id,
     text: body,
     images: sent.files.filter((file) => file.kind === "image").length,
+    requestedAt,
     history: (Array.isArray(history) ? history : []).filter((t) => t && typeof t.text === "string").map((t) => ({ role: t.role === "assistant" ? "assistant" as const : "user" as const, content: t.text.slice(0, CHAT_MESSAGE_MAX) })),
   });
 

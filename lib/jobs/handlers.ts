@@ -1,13 +1,14 @@
 import "server-only";
 import type { JobHandler } from "@/lib/jobs/queue";
-import { transcribeAudioJob } from "@/lib/jobs/audio";
 import { applyGitHubEvent, recheckMergeWaiting, type GitHubEventPayload } from "@/lib/github/events";
 import { sweepInstallation } from "@/lib/github/sweep";
 import { readRepositoryFileList } from "@/lib/comment-quality";
 
-/** What each background job kind does (lib/jobs/queue.ts). */
+/**
+ * What each background job kind the platform loop runs does (lib/jobs/queue.ts). `audio.transcribe` is not here: it
+ * calls a model, so it runs only right after the request that queued it (lib/jobs/audio.ts, #ai).
+ */
 export const JOB_HANDLERS: Record<string, JobHandler> = {
-  "audio.transcribe": transcribeAudioJob,
   "github.event": async (payload) => {
     const { event, data } = payload as { event: string; data: GitHubEventPayload };
     await applyGitHubEvent(event, data);

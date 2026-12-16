@@ -12,7 +12,7 @@ import type {
 import { issuePath } from "@/lib/issue-ref";
 import { prisma } from "@/lib/prisma";
 import { refOf } from "@/lib/project-paths";
-import { isReportPosted, isTargetProven, ZIKI_SECURITY_AGENT_USERNAME } from "@/lib/security-checks";
+import { isReportPosted, isTargetProven } from "@/lib/security-checks";
 import { SECURITY_SEVERITIES } from "@/lib/security-severity";
 import { fixBucketOf, type FixBucket } from "@/lib/security-checks/fix-bucket";
 import { siteChangeBetween, type SiteChange } from "@/lib/security-checks/site-change";
@@ -36,7 +36,7 @@ export type SeverityCounts = Record<SecuritySeverity, number>;
 /** One part of the check, as the client sees it on the progress screen. */
 /**
  * One part of the deeper scan. `agent`: who is checking it, while it's being checked (18 Nov call, Mark: show the
- * work happening, "this agent is working on it"); Ziki's own security agent reads as "Ziki's agent". Null otherwise.
+ * work happening, "this agent is working on it"). Null otherwise.
  */
 export type ReportPart = { id: string; title: string; status: SecurityCheckItemStatus; agent: string | null };
 
@@ -222,7 +222,7 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
       items: {
         where: { kind: "check" },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, title: true, status: true, agent: { select: { name: true, username: true } } },
+        select: { id: true, title: true, status: true, agent: { select: { name: true } } },
       },
       previousCheckId: true,
       siteFingerprint: true,
@@ -239,7 +239,7 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
     id,
     title,
     status,
-    agent: status === "checking" && agent ? (agent.username === ZIKI_SECURITY_AGENT_USERNAME ? "Ziki's agent" : agent.name) : null,
+    agent: status === "checking" && agent ? agent.name : null,
   }));
   const base: ReportBase = {
     checkId: check.id,

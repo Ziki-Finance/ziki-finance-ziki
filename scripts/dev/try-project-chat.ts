@@ -7,8 +7,8 @@
  *   pnpm chat:try "hello" "it's Acme"   your own messages, in order
  *
  * Local database only, additive: it (re)creates just its own project (`chat-try-project`, slug `chat-try`) with empty
- * basics on each run and never touches other rows. Needs ZIKI_CLAUDE_API_KEY (or ZIKI_AI_PROVIDER=openrouter with
- * OPENROUTER_API_KEY) in .env. Run `pnpm db:fixtures` first if Fresh Start doesn't exist yet.
+ * basics on each run and never touches other rows. Needs ZIKI_CLAUDE_API_KEY in .env and an LLM allowance for Fresh
+ * Start (each step is charged to it). Run `pnpm db:fixtures` first if Fresh Start doesn't exist yet.
  */
 import { PrismaClient } from "@prisma/client";
 import { askProjectChat, type ProjectChatContext } from "@/lib/project-chat/assistant";
@@ -51,7 +51,7 @@ async function main() {
     for (const message of messages) {
       turns.push({ role: "user", text: message });
       console.log(`\nYou:  ${message}`);
-      const answer = await askProjectChat(turns, context);
+      const answer = await askProjectChat(turns, context, new Date());
       if (!answer.ok) {
         console.log(`Ziki (error): ${answer.error}`);
         break;

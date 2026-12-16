@@ -190,6 +190,7 @@ describe("issue actions are organisation-scoped (#425)", () => {
     })).catch(() => undefined);
     expect(vi.mocked(structureIdea)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(structureIdea).mock.calls[0][1]).toEqual({ organisationId: "organisation-zedu", userId: "user-1" });
+    expect(vi.mocked(structureIdea).mock.calls[0][2]).toBeInstanceOf(Date);
   });
 
   it("files the ticket as typed when the LLM allowance is used up, and says to upgrade (#llm-budget)", async () => {

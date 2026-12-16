@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { designFields, designReviewOf, type DesignReview } from "@/lib/design-review";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { askZikiLlm, type ZikiLlmMessage } from "@/lib/ziki-llm";
+import { askClaude, type ClaudeMessage } from "@/lib/ai";
 import { FILE_TRANSACTION, storeCallFiles, type CallFile } from "@/lib/call-files";
 import { logger } from "@/lib/logger";
 import { designArrows, designFeedback, type DesignFeedback } from "@/lib/plan-design";
@@ -440,18 +440,22 @@ export async function decideChatMessage(input: {
   agentId?: string | null;
   text: string;
   images: number;
-  history?: ZikiLlmMessage[];
+  history?: ClaudeMessage[];
+  /** When the person sent it. */
+  requestedAt: Date;
 }): Promise<DecideOutcome> {
   const ticket = await prisma.bug.findUnique({ where: { id: input.bugId }, select: { number: true, title: true, description: true } });
   if (!ticket) return { ok: false, error: "Ticket not found." };
   const current = await prisma.ticketPlanVersion.findFirst({ where: { plan: { bugId: input.bugId, discardedAt: null } }, orderBy: [{ plan: { createdAt: "desc" } }, { number: "desc" }], select: { body: true } });
   const said = input.images ? `${input.text}\n\n(${input.images} image${input.images === 1 ? "" : "s"} attached)` : input.text;
-  const messages: ZikiLlmMessage[] = [...(input.history ?? []).slice(-10), { role: "user", content: said }];
+  const messages: ClaudeMessage[] = [...(input.history ?? []).slice(-10), { role: "user", content: said }];
   while (messages.length && messages[0].role !== "user") messages.shift();
-  const outcome = await askZikiLlm({
+  const outcome = await askClaude({
     actor: { organisationId: input.organisationId, userId: input.userId, agentId: input.agentId ?? null },
     purpose: "ticket_chat",
-    label: "ticket-chat",
+    where: "ticket-chat",
+    requestedAt: input.requestedAt,
+  }, {
     system: decisionPrompt({ ...ticket, description: ticket.description ?? "" }, current?.body ?? null),
     messages,
     schema: DecisionSchema,
@@ -466,7 +470,7 @@ export async function decideChatMessage(input: {
   logger.warn("[ticket-chat] Ziki didn't decide", { status: outcome.status });
   return {
     ok: false,
-    error: outcome.status === "no_api_key" ? "Ziki's assistant isn't set up on this server (ZIKI_CLAUDE_API_KEY)."
+    error: outcome.status === "not_configured" ? "Ziki's assistant isn't set up on this server (ZIKI_CLAUDE_API_KEY)."
       : outcome.status === "budget_exhausted" ? "Today's AI allowance is used up."
       : "Ziki couldn't read it right now.",
   };

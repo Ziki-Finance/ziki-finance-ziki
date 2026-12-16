@@ -650,7 +650,7 @@ ${body}`) : [];
       },
     });
     const stored = await storeCallFiles(tx, files, { uploaderId: agent.ownerId, organisationId: scope.organisationId, bugId, commentId: created.id });
-    const queued = await queueAudio(tx, bugId, created.id, stored, false);
+    const queued = await queueAudio(tx, bugId, created.id, stored, false, created.createdAt);
     await tx.bugActivity.create({ data: {
       bugId, actorId: agent.ownerId, type: "commented", summary: commentedSummary(body),
       metadata: { commentId: created.id, commentPreview: commentPreview(body) },

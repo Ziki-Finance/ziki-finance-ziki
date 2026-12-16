@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { askIntakeQuestions, writeIntakeIssue } from "@/lib/intake";
+import { askIntakeQuestions } from "@/lib/intake";
 import { fileTicket, ok, refused, ziki } from "./helpers";
 
 /**
- * Follow-up questions on a request too thin to act on (#754). The structuring sweep asks them (here, directly, since
- * the sweep runs on a timer); the reporter's own agent answers them through the API, and any other agent is refused.
- * Once all are answered it is written up, and the reporter's agent confirms it or says what to change.
+ * Follow-up questions on a request too thin to act on (#754). The intake sweep asks them (here, directly, since the
+ * sweep runs on a timer); the reporter's own agent answers them through the API, and any other agent is refused.
+ * Once all are answered they go under the request, and the reporter's agent confirms it or says what to change.
  */
 describe("follow-up questions on a thin request", () => {
   it("are answered and confirmed by the reporter's own agent only", async () => {
@@ -33,17 +33,17 @@ describe("follow-up questions on a thin request", () => {
     await ok("ada", "answer-intake", { id, position: 2, answer: "I expected the shop; I saw a blank page." });
     await refused("ada", "confirm-intake", { id, ok: true }, 409);
     const answered = (await ok("ada", "answer-intake", { id, position: 3, answer: "It is just white, nothing to show." })).intake;
-    expect(answered).toMatchObject({ state: "answered", answered: 3 });
+    // The sentence to confirm is the ticket's title (the helper makes it unique), never an AI write-up.
+    expect(answered).toMatchObject({ state: "confirming", answered: 3 });
+    expect(answered.summary).toMatch(/^Here's what we'll fix: CLI intake: my site is broken.*\.$/);
     expect(answered.questions[0]).toMatchObject({ byAgent: true });
 
-    // The sweep writes it up from the answers; the reporter's agent says what to change, then Yes.
-    expect(await writeIntakeIssue(prisma, id, { summary: "The home page shows a blank white page", problem: "The shop doesn't load.", proposedSolution: "Load the shop.", acceptanceCriteria: ["The home page shows the shop."] })).toBe(true);
-    expect((await ok("ada", "get-intake", { id })).intake).toMatchObject({ state: "confirming", summary: "Here's what we'll fix: The home page shows a blank white page." });
-    expect((await ok("ada", "confirm-intake", { id, ok: false, change: "It's only on my phone." })).intake).toMatchObject({ state: "answered", summary: null });
-    await writeIntakeIssue(prisma, id, { summary: "The home page is blank on phones", problem: "The shop doesn't load on phones.", proposedSolution: "Load the shop on phones.", acceptanceCriteria: ["The home page shows the shop on a phone."] });
+    // The reporter's agent says what to change: it is kept under the request, and the request moves on.
     await refused("bob", "confirm-intake", { id, ok: true }, 403);
-    expect((await ok("ada", "confirm-intake", { id, ok: true })).intake).toMatchObject({ state: "confirmed" });
+    expect((await ok("ada", "confirm-intake", { id, ok: false, change: "It's only on my phone." })).intake).toMatchObject({ state: "confirmed", summary: null });
+    await refused("ada", "confirm-intake", { id, ok: true }, 409);
     const { issue } = await ok("ada", "get-issue", { id });
     expect(issue.description).toContain("Follow-up answers from the reporter");
+    expect(issue.description).toContain("It's only on my phone.");
   });
 });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { renderPrompt } from "@/lib/prompts";
-import { askZikiLlm, ZIKI_LLM_MODEL, type ZikiLlmMessage } from "@/lib/ziki-llm";
+import { askClaude, ZIKI_LLM_MODEL, type ClaudeMessage } from "@/lib/ai";
 import { costMicroUsd, llmBudgetFor, type LlmActor, type LlmBudget } from "@/lib/llm-budget";
 import { MARKETING_TRACK } from "@/lib/marketing/track";
 import { fileMarketingTicket } from "@/lib/marketing/tickets";
@@ -281,13 +281,18 @@ export type SplitOutcome =
   | { status: "unavailable" }
   | { status: "failed" };
 
-/** Ask Ziki's LLM to split the conversation's last request, charged to `actor`'s organisation. */
-export async function splitMarketingRequest(turns: ZikiLlmMessage[], context: SplitContext, actor: LlmActor): Promise<SplitOutcome> {
+/**
+ * Ask Ziki's LLM to split the conversation's last request, charged to `actor`'s organisation. `where` says which
+ * Marketing action asked; `requestedAt` is when the person asked.
+ */
+export async function splitMarketingRequest(
+  turns: ClaudeMessage[],
+  context: SplitContext,
+  actor: LlmActor,
+  asked: { where: string; requestedAt: Date },
+): Promise<SplitOutcome> {
   if (!context.types.length) return { status: "failed" };
-  const outcome = await askZikiLlm({
-    actor,
-    purpose: SPLIT_PURPOSE,
-    label: "marketing-split",
+  const outcome = await askClaude({ actor, purpose: SPLIT_PURPOSE, ...asked }, {
     system: splitPrompt(context),
     messages: turns,
     schema: SplitSchema,
@@ -296,7 +301,7 @@ export async function splitMarketingRequest(turns: ZikiLlmMessage[], context: Sp
   });
   if (outcome.status === "ok") return { status: "planned", plan: planFromAnswer(outcome.value, context), budget: outcome.budget, usageId: outcome.usageId };
   if (outcome.status === "budget_exhausted") return { status: "budget_exhausted", budget: outcome.budget };
-  if (outcome.status === "failed") return { status: "failed" };
+  if (outcome.status === "failed" || outcome.status === "stale") return { status: "failed" };
   return { status: "unavailable" };
 }
 

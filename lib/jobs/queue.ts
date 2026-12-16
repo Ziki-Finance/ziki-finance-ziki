@@ -36,17 +36,16 @@ export async function enqueue(kind: JobKind, key: string, payload: Prisma.InputJ
   return created.count === 1;
 }
 
-/** Take up to `limit` due jobs (of `kinds`, or any), oldest first, locking them for this run. */
-async function claim(limit: number, kinds: readonly JobKind[] | null): Promise<ClaimedJob[]> {
+/** Take up to `limit` due jobs of `kinds`, oldest first, locking them for this run. */
+async function claim(limit: number, kinds: readonly string[]): Promise<ClaimedJob[]> {
   const staleBefore = new Date(Date.now() - STALE_LOCK_MS);
-  const kindFilter = kinds ? kinds : null;
   return prisma.$queryRaw<ClaimedJob[]>`
     UPDATE "BackgroundJob" SET "lockedAt" = NOW(), "attempts" = "attempts" + 1
     WHERE "id" IN (
       SELECT "id" FROM "BackgroundJob"
       WHERE "doneAt" IS NULL AND "runAt" <= NOW()
         AND ("lockedAt" IS NULL OR "lockedAt" < ${staleBefore})
-        AND (${kindFilter}::text[] IS NULL OR "kind" = ANY(${kindFilter}::text[]))
+        AND "kind" = ANY(${kinds}::text[])
       ORDER BY "runAt"
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
@@ -73,8 +72,8 @@ async function finish(job: ClaimedJob, error: unknown | null): Promise<void> {
 }
 
 /**
- * Run due jobs until none are left or `budgetMs` has passed. Returns how many ran, failed and are still waiting
- * because the budget ran out.
+ * Run due jobs until none are left or `budgetMs` has passed. Only kinds `handlers` has are taken (of those, only
+ * `kinds` when given), so a kind left out is never claimed here. Returns how many ran and failed.
  */
 export async function drainJobs(
   handlers: Record<string, JobHandler>,
@@ -84,7 +83,7 @@ export async function drainJobs(
   let ran = 0;
   let failed = 0;
   while (Date.now() < deadline) {
-    const jobs = await claim(options.batch ?? 10, options.kinds ?? null);
+    const jobs = await claim(options.batch ?? 10, options.kinds ?? Object.keys(handlers));
     if (jobs.length === 0) break;
     for (const job of jobs) {
       const handler = handlers[job.kind];

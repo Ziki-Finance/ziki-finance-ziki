@@ -141,6 +141,7 @@ export async function siteChat(checkId: string): Promise<SiteChatAnswer> {
  * about the site (counts and public titles only), and the answer is saved too.
  */
 export async function askSite(checkId: string, question: string): Promise<SiteChatAnswer> {
+  const requestedAt = new Date();
   const user = await requireUser();
   const access = await currentOrganisationAccess(user.id, user.role);
   if (!access.organisationId) return { ok: false, error: NO_WORKSPACE };
@@ -155,7 +156,11 @@ export async function askSite(checkId: string, question: string): Promise<SiteCh
   await saveSiteMessage(organisationId, user.id, scan.targetId, "user", text);
   const history = await loadSiteChat(organisationId, user.id, scan.targetId);
   const reply =
-    (await askAboutSite(history.map(({ role, text: said }) => ({ role, text: said })), siteContextNote(scan.site, scan.quick, scan.report))) ??
+    (await askAboutSite(
+      history.map(({ role, text: said }) => ({ role, text: said })),
+      siteContextNote(scan.site, scan.quick, scan.report),
+      { actor: { organisationId, userId: user.id }, requestedAt },
+    )) ??
     "I can't answer just now. Try again in a moment, or open the report for the agents' findings.";
   await saveSiteMessage(organisationId, user.id, scan.targetId, "assistant", reply);
   const messages = await loadSiteChat(organisationId, user.id, scan.targetId);
@@ -181,6 +186,7 @@ const NO_WORKSPACE = "Join or create a workspace to secure your assets.";
 const ASK_FOR_ADDRESS = "Paste your website, a server address or a GitHub repo, and I'll set up a scan.";
 
 export async function talkToSecurityAssistant(history: AssistantTurn[]): Promise<ChatAnswer> {
+  const requestedAt = new Date();
   const user = await requireUser();
   const access = await currentOrganisationAccess(user.id, user.role);
   if (!access.organisationId) return { kind: "error", error: NO_WORKSPACE };
@@ -199,7 +205,10 @@ export async function talkToSecurityAssistant(history: AssistantTurn[]): Promise
   if (!limit.allowed) return { kind: "error", error: RATE_LIMIT_MESSAGE };
 
   // Follow-ups about their own scans ("what's happening with my site?"): what's known about them, read here.
-  const answer = await askSecurityAssistant(turns, await scansContextNote(access.organisationId, user.id));
+  const answer = await askSecurityAssistant(turns, await scansContextNote(access.organisationId, user.id), {
+    actor: { organisationId: access.organisationId, userId: user.id },
+    requestedAt,
+  });
   if (!answer) return { kind: "reply", reply: ASK_FOR_ADDRESS };
   if (answer.target) {
     const picked = parseSecurityTarget(answer.target);

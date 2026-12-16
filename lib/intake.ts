@@ -1,14 +1,11 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { formatStructuredDescription } from "@/lib/ideas";
-import type { Extraction } from "../scripts/agents/structure-drafts";
-import { renderPrompt } from "@/lib/prompts";
 
 /**
- * Follow-up questions for a request too thin to structure (#754). Instead of leaving "my site is broken" as it is,
- * Ziki's helper asks the reporter at most three plain questions in the request itself. Their answers (or their own
- * agent's, through the API) are saved on the request; once all are answered, the structuring sweep writes the issue
- * text from the original words plus the answers and shows the reporter one sentence to confirm: "Here's what we'll
- * fix: … Looks right?" Yes moves it on as usual; Change it takes a correction and writes it again.
+ * Follow-up questions for a request too thin to act on (#754). Instead of leaving "my site is broken" as it is,
+ * Ziki asks the reporter at most three plain, fixed questions in the request itself. Their answers (or their own
+ * agent's, through the API) are saved on the request; once all are answered they go under the original words and
+ * the reporter sees one sentence to confirm: "Here's what we'll fix: … Looks right?" Yes moves it on as usual;
+ * Change it keeps the correction under it and moves it on too. No AI is used here (#ai).
  *
  * Quiet reporters get one friendly reminder after 24 hours; after 72 hours the request shows "Waiting on you", and
  * nothing else happens.
@@ -20,7 +17,7 @@ export const INTAKE_MAX_QUESTIONS = 3;
 export const INTAKE_REMIND_AFTER_MS = 24 * 60 * 60 * 1000;
 export const INTAKE_WAITING_AFTER_MS = 72 * 60 * 60 * 1000;
 
-export const INTAKE_STATES = ["asking", "answered", "confirming", "confirmed"] as const;
+export const INTAKE_STATES = ["asking", "confirming", "confirmed"] as const;
 export type IntakeState = (typeof INTAKE_STATES)[number];
 
 export function isIntakeState(value: unknown): value is IntakeState {
@@ -38,7 +35,7 @@ export function isPlainQuestion(question: string): boolean {
   return text.length >= 8 && text.length <= 200 && !BANNED.test(text);
 }
 
-/** The questions to ask when no model picks them: what's missing from the words they gave. */
+/** The questions to ask: what's missing from the words they gave. Fixed, never AI (#ai). */
 export function defaultIntakeQuestions(request: { title: string; description: string }): string[] {
   const text = `${request.title}\n${request.description}`;
   const questions: string[] = [];
@@ -48,27 +45,25 @@ export function defaultIntakeQuestions(request: { title: string; description: st
   return questions.slice(0, INTAKE_MAX_QUESTIONS);
 }
 
-/** The prompt (prompts/intake-questions.md) for a request too vague to act on. */
-export function buildIntakeQuestionsPrompt(request: { title: string; description: string }): string {
-  return renderPrompt("intake-questions", { title: request.title, description: request.description });
+/**
+ * A short line with no sentence punctuation is almost certainly a field label from a template ("Expected",
+ * "Browser / app version:"), not content: real sentences run longer or end in . ? !
+ */
+function isLabelOnlyLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return true;
+  if (/^\d+\.?$/.test(trimmed)) return true;
+  const words = trimmed.replace(/:$/, "").trim().split(/\s+/);
+  return words.length <= 6 && !/[.?!]/.test(trimmed);
 }
 
-/** The model's questions, kept to plain ones, at most three; the defaults when it gave none worth asking. */
-export function parseIntakeQuestions(modelText: string, request: { title: string; description: string }): string[] {
-  let parsed: unknown = null;
-  const match = modelText.match(/\[[\s\S]*\]/);
-  if (match) {
-    try {
-      parsed = JSON.parse(match[0]);
-    } catch {
-      parsed = null;
-    }
-  }
-  const questions = Array.isArray(parsed)
-    ? parsed.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(isPlainQuestion)
-    : [];
-  const unique = [...new Set(questions)].slice(0, INTAKE_MAX_QUESTIONS);
-  return unique.length ? unique : defaultIntakeQuestions(request);
+/** A request too thin to act on (an unfilled template, a few words): it gets the follow-up questions. */
+export function isTooThinToAct(description: string): boolean {
+  const contentLines = description
+    .split("\n")
+    .map((line) => line.replace(/^#{1,6}\s*/, "").replace(/^[-*]\s*/, "").trim())
+    .filter((line) => line.length > 0 && !isLabelOnlyLine(line));
+  return contentLines.join(" ").replace(/\s+/g, " ").trim().length < 25;
 }
 
 export type IntakeQuestionView = {
@@ -171,8 +166,8 @@ async function reporterTicket(db: Db, bugId: string, actor: IntakeActor) {
 }
 
 /**
- * Save (or change) the answer to one question. With every question answered the request moves on to being written
- * up. A screenshot is one of the ticket's attachments.
+ * Save (or change) the answer to one question. With every question answered the request moves on to being
+ * confirmed. A screenshot is one of the ticket's attachments.
  */
 export async function answerIntakeQuestion(
   db: Db,
@@ -182,7 +177,7 @@ export async function answerIntakeQuestion(
   now = new Date(),
 ): Promise<IntakeView> {
   const ticket = await reporterTicket(db, bugId, actor);
-  if (ticket.intakeState !== "asking" && ticket.intakeState !== "answered") {
+  if (ticket.intakeState !== "asking") {
     throw new IntakeError(409, "not_asking", ticket.intakeState ? "Its questions are already answered." : "This request has no questions to answer.");
   }
   const question = ticket.intakeQuestions.find((q) => q.position === input.position);
@@ -199,7 +194,19 @@ export async function answerIntakeQuestion(
     data: { answer, attachmentId, answeredAt: now, answeredByAgentId: actor.agentId },
   });
   const open = ticket.intakeQuestions.filter((q) => q.id !== question.id && q.answeredAt === null).length;
-  if (open === 0) await db.bug.update({ where: { id: bugId }, data: { intakeState: "answered" } });
+  if (open === 0) {
+    // All answered: the answers go under what they wrote, as they gave them, and the reporter confirms. No AI rewrites it.
+    const answered = ticket.intakeQuestions.map((q) => (q.id === question.id ? { ...q, answer, attachmentId } : q));
+    const current = await db.bug.findUniqueOrThrow({ where: { id: bugId }, select: { title: true, description: true } });
+    await db.bug.update({
+      where: { id: bugId },
+      data: {
+        intakeState: "confirming",
+        intakeSummary: intakeConfirmSentence(current.title),
+        description: `${current.description.trim()}\n\n## Follow-up answers from the reporter\n${intakeAnswersText(answered)}\n`,
+      },
+    });
+  }
   return readIntake(db, bugId, now) as Promise<IntakeView>;
 }
 
@@ -208,39 +215,16 @@ export async function readIntake(db: Db, bugId: string, now = new Date()): Promi
   return row ? intakeView(row, now) : null;
 }
 
-/** The text the structuring model reads: what they wrote, then each question and its answer. */
-export function intakeSourceText(description: string, questions: { question: string; answer: string | null; attachmentId: string | null }[]): string {
-  return `${description.trim()}\n\nFollow-up answers from the reporter:\n\n${intakeAnswersText(questions)}`;
-}
-
 function intakeAnswersText(questions: { question: string; answer: string | null; attachmentId: string | null }[]): string {
   return questions
     .map((q) => `Q: ${q.question}\nA: ${q.answer ?? ""}${q.attachmentId ? " (a screenshot is attached)" : ""}`.trim())
     .join("\n\n");
 }
 
-/** "Here's what we'll fix: …": the summary as one plain sentence. */
+/** "Here's what we'll fix: …": the request's title as one plain sentence. */
 export function intakeConfirmSentence(summary: string): string {
   const text = summary.trim().replace(/\s+/g, " ").replace(/[.!?]*$/, "");
   return `Here's what we'll fix: ${text}.`;
-}
-
-/** Write the issue text from the answers and ask the reporter to confirm it. */
-export async function writeIntakeIssue(db: Db, bugId: string, fields: Extraction): Promise<boolean> {
-  const ticket = await db.bug.findUnique({ where: { id: bugId }, select: { description: true, ...intakeSelect } });
-  if (!ticket || ticket.intakeState !== "answered") return false;
-  const source = intakeSourceText(ticket.description, ticket.intakeQuestions);
-  const written = await db.bug.updateMany({
-    where: { id: bugId, intakeState: "answered" },
-    data: {
-      // The written issue, with the reporter's own answers kept under it.
-      description: `${formatStructuredDescription(source, fields).trim()}\n\n## Follow-up answers from the reporter\n${intakeAnswersText(ticket.intakeQuestions)}\n`,
-      summary: fields.summary.trim().slice(0, 300),
-      intakeState: "confirming",
-      intakeSummary: intakeConfirmSentence(fields.summary),
-    },
-  });
-  return written.count > 0;
 }
 
 /**
@@ -265,7 +249,7 @@ export async function confirmIntake(
     const current = await db.bug.findUniqueOrThrow({ where: { id: bugId }, select: { description: true } });
     await db.bug.update({
       where: { id: bugId },
-      data: { intakeState: "answered", intakeSummary: null, description: `${current.description.trim()}\n\n## What the reporter changed\n${change.slice(0, 2_000)}\n` },
+      data: { intakeState: "confirmed", intakeSummary: null, description: `${current.description.trim()}\n\n## What the reporter changed\n${change.slice(0, 2_000)}\n` },
     });
   }
   return (await readIntake(db, bugId)) as IntakeView;

@@ -15,17 +15,10 @@ import type { ReviewCategory } from "@/lib/review-category";
 import { securityTypeIds } from "@/lib/category-access";
 import { isOrganisationAdmin } from "@/lib/organisation-role";
 import { isSuperAdmin, type AppRole } from "@/lib/roles";
-import {
-  linkLlmUsageToTicket,
-  releaseLlmReservation,
-  reserveLlmBudget,
-  settleLlmUsage,
-  type LlmActor,
-} from "@/lib/llm-budget";
+import { linkLlmUsageToTicket, type LlmActor } from "@/lib/llm-budget";
 import {
   askJev,
   jevModel,
-  openRouterKey,
   reviewOutcome,
   type JevAnswer,
   type JevIdeaState,
@@ -51,8 +44,9 @@ import {
  * people who may see its category (#category-access), its filer included (#1643); owners and admins always may. Each
  * person counts once. Agents never review: this is a person's step in the web app.
  *
- * Every Jev call is charged to the organisation's daily LLM allowance (#llm-budget), for whoever filed the ticket. It
- * fails closed: no key, no allowance left, an error, a timeout, a refusal or a low-confidence approval all hold the
+ * Every Jev call goes through lib/ai.ts (#ai), charged to the organisation's daily LLM allowance (#llm-budget) for
+ * whoever filed the ticket, at the moment they filed it. It fails closed: no key, no allowance left, an error, a
+ * timeout, a refusal or a low-confidence approval all hold the
  * ticket for human review, and filing never fails because of Jev. A security finding is never sent to an outside
  * service: it goes to escalated review without a call.
  */
@@ -63,10 +57,6 @@ type Scope = { organisationId: string; projectId: string };
 
 /** The LLM allowance's purpose for a Jev call. The stored value predates tickets being one, so it stays. */
 export const TICKET_REVIEW_PURPOSE = "idea_review";
-/** Room for Jev's answer, in tokens: a decision is a few tokens, so this is a generous worst case to reserve. */
-const JEV_MAX_OUTPUT_TOKENS = 1000;
-/** Room for what the API adds to the request (the model's own framing), on top of the JSON we send. */
-const JEV_PROMPT_OVERHEAD_TOKENS = 2000;
 /** The most of a ticket's text Jev reads. */
 const JEV_DESCRIPTION_MAX = 8000;
 
@@ -224,14 +214,13 @@ function heldWithoutCall(reason: JevRecord["reason"], level: ReviewLevel = "huma
   };
 }
 
-export type ReviewDependencies = { ask?: typeof askJev; minConfidence?: number };
-
 /**
  * Judges a newly saved Feedback ticket and records where it lands: Open (approved) or held for review. Call it right
- * after the ticket's transaction commits, on every path that files one. Never throws: a failure of any kind holds the
- * ticket for human review. A ticket already judged (a replayed request), or no longer in Feedback, is left as it is.
+ * after the ticket's transaction commits, on every path that files one; `requestedAt` is when it was filed. Never
+ * throws: a failure of any kind holds the ticket for human review. A ticket already judged (a replayed request), or no
+ * longer in Feedback, is left as it is.
  */
-export async function reviewNewTicket(bugId: string, actor: LlmActor, deps: ReviewDependencies = {}): Promise<TicketReviewResult | null> {
+export async function reviewNewTicket(bugId: string, actor: LlmActor, requestedAt: Date): Promise<TicketReviewResult | null> {
   let ticket: TicketForJev | null = null;
   try {
     ticket = await loadTicketForJev(bugId);
@@ -242,42 +231,15 @@ export async function reviewNewTicket(bugId: string, actor: LlmActor, deps: Revi
     if (ticket.securityFinding || ticket.type?.security) {
       return await applyReview(ticket.id, heldWithoutCall("security_finding", "escalated_review"), null);
     }
-    if (!openRouterKey()) return await applyReview(ticket.id, heldWithoutCall("no_api_key"), null);
-
-    const state = jevStateFor(ticket);
-    const model = jevModel();
-    const reserved = await reserveLlmBudget({
-      actor,
-      purpose: TICKET_REVIEW_PURPOSE,
-      model,
-      worstCase: {
-        inputTokens: Buffer.byteLength(JSON.stringify(state), "utf8") + JEV_PROMPT_OVERHEAD_TOKENS,
-        outputTokens: JEV_MAX_OUTPUT_TOKENS,
-      },
-    });
-    if (!reserved.ok) {
-      if (reserved.reason === "not_configured") {
-        logger.error(`[ticket-review] No LLM allowance or no price for ${model} is set (super admin, LLM budget); holding the ticket for review.`);
-      }
-      return await applyReview(ticket.id, heldWithoutCall(reserved.reason === "exhausted" ? "budget_exhausted" : "not_configured"), null);
+    const call = await askJev(jevStateFor(ticket), { actor, purpose: TICKET_REVIEW_PURPOSE, where: "ticket-review.jev", requestedAt });
+    if (call.status !== "answered") {
+      if (call.status === "not_configured") logger.error("[ticket-review] Jev isn't set up (no OpenRouter key, LLM allowance or price for its model); holding the ticket for review.");
+      if (call.status === "stale") logger.error("[ticket-review] The ticket was filed too long ago to ask Jev; holding it for review.");
+      return await applyReview(ticket.id, heldWithoutCall(call.status === "budget_exhausted" ? "budget_exhausted" : call.status === "stale" ? "internal_error" : "not_configured"), null);
     }
-    const usageId = reserved.reservation.id;
-    let answer: JevAnswer;
-    try {
-      answer = await (deps.ask ?? askJev)(state, { model });
-    } catch (error) {
-      logger.error("[ticket-review] Jev call threw", error);
-      answer = { ok: false, model, reason: "network_error", usage: null };
-    }
-    let costMicroUsd = 0;
-    if (answer.usage) {
-      costMicroUsd = await settleLlmUsage(usageId, answer.usage, new Date(), answer.usage.reportedCostUsd);
-    } else {
-      // No answer, so no usage: the reservation is given back.
-      await releaseLlmReservation(usageId);
-    }
-    if (!answer.ok) logger.warn(`[ticket-review] Jev gave no usable answer (${answer.reason}${answer.ok === false && answer.status ? ` ${answer.status}` : ""}); holding the ticket for review.`);
-    const outcome = reviewOutcome(answer, { minConfidence: deps.minConfidence });
+    const { answer, usageId, costMicroUsd } = call;
+    if (!answer.ok) logger.warn(`[ticket-review] Jev gave no usable answer (${answer.reason}${answer.status ? ` ${answer.status}` : ""}); holding the ticket for review.`);
+    const outcome = reviewOutcome(answer);
     return await applyReview(ticket.id, record(answer, outcome, costMicroUsd), usageId);
   } catch (error) {
     logger.error("[ticket-review] reviewing a new ticket failed; holding it for review", error);

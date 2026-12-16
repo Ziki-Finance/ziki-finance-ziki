@@ -77,7 +77,7 @@ export function CheckHeader({
           <span aria-hidden="true" className={`size-2 rounded-full ${agentsOnline ? "bg-zk-ok-fg motion-safe:animate-pulse" : "bg-zk-muted"}`} />
           {agentsOnline
             ? `${agentsOnline} security ${agentsOnline === 1 ? "agent is" : "agents are"} online`
-            : "No security agent is online right now. Ziki's own agent steps in after a few minutes."}
+            : "No security agent is online right now. The parts wait until one asks for work."}
         </p>
       ) : null}
 

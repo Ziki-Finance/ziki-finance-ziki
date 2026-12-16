@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+const askOpenRouter = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai", () => ({ askOpenRouter }));
+
 import {
   JEV_DEFAULT_MODEL,
-  JEV_ENDPOINT,
+  JEV_PATH,
   askJev,
   jevModel,
-  openRouterKey,
   readJevResponse,
   reviewOutcome,
   type JevAnswer,
@@ -12,8 +16,9 @@ import {
 } from "@/lib/jev";
 
 /**
- * #jev-review: the Jev client (lib/jev.ts). Every call here goes to a stand-in for fetch; nothing reaches OpenRouter.
- * A failure of any kind comes back as `ok: false`, and only a confident `auto_approve` makes an idea live.
+ * #jev-review: the Jev client (lib/jev.ts). Its call goes through lib/ai.ts, stood in for here: the stand-in hands
+ * Jev's reader the response and answers as lib/ai.ts would. A failure of any kind comes back as `ok: false`, and only
+ * a confident `auto_approve` makes an idea live.
  */
 
 const state: JevIdeaState = {
@@ -33,26 +38,40 @@ function answerBody(choice: string, confidence: number, probabilities: Record<st
   return { model: "typesafe/jev-1.14-20261014", answers: { review_level: { type: "choice", choice, probabilities, confidence } }, usage };
 }
 
+type Read = (status: number, body: unknown) => { value: unknown };
+
+/** lib/ai.ts answering with this HTTP status and body: failed on an HTTP error or nothing usable, else ok. */
 function respond(status: number, body: unknown) {
-  return vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+  askOpenRouter.mockImplementation(async (_request: unknown, input: { read: Read }) => {
+    const answer = input.read(status, body);
+    if (status >= 300 || answer.value === null) return { status: "failed", usageId: "use-1", budget: {} };
+    return { status: "ok", value: answer.value, usageId: "use-1", costMicroUsd: 22, budget: {} };
+  });
 }
+
+const request = { actor: { organisationId: "org-1", userId: "u-1" }, purpose: "idea_review", where: "ticket-review.jev", requestedAt: new Date() };
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  askOpenRouter.mockReset();
 });
 
 describe("askJev", () => {
   it.each(["auto_approve", "human_review", "escalated_review"] as const)("reads a %s answer, with its probabilities, confidence and usage", async (choice) => {
-    const fetchImpl = respond(200, answerBody(choice, 0.91));
-    const answer = await askJev(state, { apiKey: "test-key", fetchImpl });
-    expect(answer).toEqual({
-      ok: true,
-      model: "typesafe/jev-1.14-20261014",
-      choice,
-      probabilities: { [choice]: 0.91 },
-      confidence: 0.91,
-      category: null,
-      usage: { inputTokens: 528, outputTokens: 47, reportedCostUsd: 0.000022176 },
+    respond(200, answerBody(choice, 0.91));
+    expect(await askJev(state, request)).toEqual({
+      status: "answered",
+      usageId: "use-1",
+      costMicroUsd: 22,
+      answer: {
+        ok: true,
+        model: "typesafe/jev-1.14-20261014",
+        choice,
+        probabilities: { [choice]: 0.91 },
+        confidence: 0.91,
+        category: null,
+        usage: { inputTokens: 528, outputTokens: 47, reportedCostUsd: 0.000022176 },
+      },
     });
   });
 
@@ -62,14 +81,14 @@ describe("askJev", () => {
     expect(readJevResponse(body("vibes"), "m")).toMatchObject({ ok: true, category: null });
   });
 
-  it("asks one choice question about the saved idea, on the decisions endpoint, with the key", async () => {
-    const fetchImpl = respond(200, answerBody("auto_approve", 0.96));
-    await askJev(state, { apiKey: "test-key", model: "typesafe/jev-1.14", fetchImpl });
-    const [url, init] = fetchImpl.mock.calls[0];
-    expect(url).toBe(JEV_ENDPOINT);
-    expect(init.method).toBe("POST");
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-key");
-    const sent = JSON.parse(String(init.body));
+  it("asks one choice question about the saved ticket, on the decisions endpoint, charged to whoever filed it", async () => {
+    respond(200, answerBody("auto_approve", 0.96));
+    await askJev(state, request);
+    const [sentRequest, input] = askOpenRouter.mock.calls[0];
+    expect(sentRequest).toMatchObject({ ...request, model: JEV_DEFAULT_MODEL });
+    expect(sentRequest.worstCase.outputTokens).toBeGreaterThan(0);
+    expect(input.path).toBe(JEV_PATH);
+    const sent = input.body.json;
     expect(sent.model).toBe("typesafe/jev-1.14");
     expect(sent.state).toEqual(state);
     expect(sent.questions.review_level.type).toBe("choice");
@@ -83,53 +102,34 @@ describe("askJev", () => {
   });
 
   it("treats a refusal as a failure, still keeping what the call used", async () => {
-    const fetchImpl = respond(200, { answers: { review_level: { type: "refusal" } }, usage });
-    expect(await askJev(state, { apiKey: "test-key", fetchImpl })).toEqual({
-      ok: false,
-      model: JEV_DEFAULT_MODEL,
-      reason: "refusal",
-      usage: { inputTokens: 528, outputTokens: 47, reportedCostUsd: 0.000022176 },
+    respond(200, { answers: { review_level: { type: "refusal" } }, usage });
+    expect(await askJev(state, request)).toEqual({
+      status: "answered",
+      usageId: "use-1",
+      costMicroUsd: 0,
+      answer: { ok: false, model: JEV_DEFAULT_MODEL, reason: "refusal", usage: { inputTokens: 528, outputTokens: 47, reportedCostUsd: 0.000022176 } },
     });
   });
 
   it("treats an HTTP error as a failure, with its status", async () => {
-    const fetchImpl = respond(503, { error: { message: "overloaded" } });
-    expect(await askJev(state, { apiKey: "test-key", fetchImpl })).toMatchObject({ ok: false, reason: "http_error", status: 503, usage: null });
+    respond(503, { error: { message: "overloaded" } });
+    expect((await askJev(state, request))).toMatchObject({ status: "answered", answer: { ok: false, reason: "http_error", status: 503, usage: null } });
   });
 
-  it("gives up after the timeout", async () => {
-    const fetchImpl = vi.fn(
-      (_url: string, init: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
-        }),
-    );
-    expect(await askJev(state, { apiKey: "test-key", fetchImpl, timeoutMs: 5 })).toMatchObject({ ok: false, reason: "timeout", usage: null });
+  it("treats no response, a malformed answer and an unknown choice as failures", async () => {
+    askOpenRouter.mockResolvedValue({ status: "failed", usageId: "use-1", budget: {} });
+    expect(await askJev(state, request)).toMatchObject({ status: "answered", answer: { ok: false, reason: "network_error" } });
+    respond(200, { hello: "world" });
+    expect(await askJev(state, request)).toMatchObject({ answer: { ok: false, reason: "invalid_response" } });
+    respond(200, { answers: {} });
+    expect(await askJev(state, request)).toMatchObject({ answer: { ok: false, reason: "missing_answer" } });
+    respond(200, answerBody("ship_it", 0.99));
+    expect(await askJev(state, request)).toMatchObject({ answer: { ok: false, reason: "invalid_response" } });
   });
 
-  it("treats a network failure, a malformed answer and an unknown choice as failures", async () => {
-    const broken = vi.fn(async () => {
-      throw new TypeError("fetch failed");
-    });
-    expect(await askJev(state, { apiKey: "test-key", fetchImpl: broken })).toMatchObject({ ok: false, reason: "network_error" });
-    expect(await askJev(state, { apiKey: "test-key", fetchImpl: respond(200, { hello: "world" }) })).toMatchObject({ ok: false, reason: "invalid_response" });
-    expect(await askJev(state, { apiKey: "test-key", fetchImpl: respond(200, { answers: {} }) })).toMatchObject({ ok: false, reason: "missing_answer" });
-    expect(await askJev(state, { apiKey: "test-key", fetchImpl: respond(200, answerBody("ship_it", 0.99)) })).toMatchObject({ ok: false, reason: "invalid_response" });
-  });
-
-  it("makes no call without a key", async () => {
-    vi.stubEnv("OPEN_ROUTER_KEY", "");
-    const fetchImpl = respond(200, answerBody("auto_approve", 0.99));
-    expect(await askJev(state, { fetchImpl })).toMatchObject({ ok: false, reason: "no_api_key" });
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it("reads the key as OPEN_ROUTER_KEY, or as OpenRouter's own OPENROUTER_API_KEY", () => {
-    vi.stubEnv("OPEN_ROUTER_KEY", "");
-    vi.stubEnv("OPENROUTER_API_KEY", " sk-or-test ");
-    expect(openRouterKey()).toBe("sk-or-test");
-    vi.stubEnv("OPEN_ROUTER_KEY", "primary");
-    expect(openRouterKey()).toBe("primary");
+  it.each(["not_configured", "stale", "budget_exhausted"] as const)("says why no call was made (%s)", async (status) => {
+    askOpenRouter.mockResolvedValue({ status, budget: {} });
+    expect(await askJev(state, request)).toEqual({ status });
   });
 
   it("calls the model JEV_MODEL names, else Jev 1.14", () => {
@@ -153,7 +153,6 @@ describe("reviewOutcome", () => {
   it("holds a low-confidence approval for human review", () => {
     expect(reviewOutcome(ok("auto_approve", 0.69))).toEqual({ level: "human_review", reason: "low_confidence" });
     expect(reviewOutcome(ok("auto_approve", null))).toEqual({ level: "human_review", reason: "low_confidence" });
-    expect(reviewOutcome(ok("auto_approve", 0.8), { minConfidence: 0.9 })).toEqual({ level: "human_review", reason: "low_confidence" });
   });
 
   it("keeps human and escalated review as Jev chose them", () => {
@@ -162,7 +161,7 @@ describe("reviewOutcome", () => {
   });
 
   it("fails closed: any failure is human review", () => {
-    for (const reason of ["no_api_key", "http_error", "timeout", "network_error", "invalid_response", "refusal", "missing_answer"] as const) {
+    for (const reason of ["http_error", "network_error", "invalid_response", "refusal", "missing_answer"] as const) {
       expect(reviewOutcome({ ok: false, model: "m", reason, usage: null })).toEqual({ level: "human_review", reason });
     }
   });

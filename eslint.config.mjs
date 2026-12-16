@@ -21,6 +21,22 @@ const eslintConfig = defineConfig([
       "jsx-a11y/label-has-associated-control": ["error", { depth: 3 }],
     },
   },
+  // #ai (docs/ai.md): lib/ai.ts is the one way Ziki calls an AI model. Every call there is dated, charged to an
+  // organisation, made once and written to the AI usage log, so nothing else may reach a provider.
+  {
+    files: ["**/*.{ts,tsx,js,mjs}"],
+    ignores: ["lib/ai.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{ group: ["@anthropic-ai/*", "openai", "openai/*", "@google/genai", "@google/generative-ai", "@openrouter/*"], message: "Call AI only through lib/ai.ts (docs/ai.md)." }],
+      }],
+      "no-restricted-syntax": ["error",
+        { selector: "Literal[value=/api\\.anthropic\\.com|openrouter\\.ai\\/api|api\\.openai\\.com|generativelanguage\\.googleapis/]", message: "Call AI only through lib/ai.ts (docs/ai.md)." },
+        { selector: "TemplateElement[value.raw=/api\\.anthropic\\.com|openrouter\\.ai\\/api|api\\.openai\\.com|generativelanguage\\.googleapis/]", message: "Call AI only through lib/ai.ts (docs/ai.md)." },
+        { selector: "MemberExpression[object.object.name='process'][object.property.name='env'][property.name=/^(ZIKI_CLAUDE_API_KEY|OPENROUTER_API_KEY|OPENROUTER_KEY|OPEN_ROUTER_KEY|OPEN_ROUTER_API_KEY|ANTHROPIC_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY)$/]", message: "AI keys are read only in lib/ai.ts (docs/ai.md)." },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     ".worktrees/**",

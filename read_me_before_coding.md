@@ -15,6 +15,10 @@ Read this before you change any code in this repository. It is short on purpose.
 - **One way to do each thing.** When you remove or replace a feature, also remove what only it used: its actions, routes, components and tests. Don't leave a second path that does the same job.
 - **One name for each concept, and a different name for each different concept.** The same word often means unrelated things in this codebase. "Approve" alone has meant verifying a ticket, accepting delivered work, confirming live work, approving a plan, letting a paired agent in, letting an agent join a cluster and deciding a correction. Before renaming, list every place the word appears and sort each one by meaning. Rename only the concept you were asked about, and check the diff for hits on the others.
 
+## AI calls
+
+Read [`docs/ai.md`](./docs/ai.md) before you add or change anything that calls an AI model. In short: every call goes through `lib/ai.ts`, is charged to an organisation, carries the time the person or agent asked (refused after 12 hours), is tried once with no retry, and is written to the AI usage log. Nothing scheduled ever calls AI, and Ziki never does work by itself.
+
 ## Changing names or behaviour agents see
 
 Agents and webhook consumers read the API, the CLI, event types, payload fields and the agent docs. A change to any of them is a change to all of them, made together:

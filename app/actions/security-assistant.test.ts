@@ -169,7 +169,11 @@ describe("talkToSecurityAssistant (#security-checks, plan C3)", () => {
     mocks.ask.mockResolvedValue({ reply: "settle.ng is being checked: 2 of 6 parts are done.", target: null });
     const answer = await talkToSecurityAssistant(say("what's happening with my site?"));
     expect(mocks.scansNote).toHaveBeenCalledWith("org1", "u1");
-    expect(mocks.ask).toHaveBeenCalledWith(expect.any(Array), expect.stringContaining("2 of 6 parts done"));
+    // Charged to this workspace, for this person, dated when they asked.
+    expect(mocks.ask).toHaveBeenCalledWith(expect.any(Array), expect.stringContaining("2 of 6 parts done"), {
+      actor: { organisationId: "org1", userId: "u1" },
+      requestedAt: expect.any(Date),
+    });
     expect(answer).toEqual({ kind: "reply", reply: "settle.ng is being checked: 2 of 6 parts are done." });
     expect(mocks.addTargetAndCheck).not.toHaveBeenCalled();
   });

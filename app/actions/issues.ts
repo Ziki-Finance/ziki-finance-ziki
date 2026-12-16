@@ -200,6 +200,7 @@ async function requireUserId() {
 export async function createBugAction(
   formData: FormData,
 ): Promise<ActionResult> {
+  const requestedAt = new Date();
   const user = await requireUser();
   const userId = user.id;
 
@@ -344,7 +345,7 @@ export async function createBugAction(
   // #llm-budget: charged to this organisation's daily LLM allowance; when it is used up the idea is still saved as
   // typed, and the person is told why it wasn't written up.
   const structuring = track === "product" && !severity
-    ? await structureIdea({ title: parsed.data.title, description: typedDescription }, { organisationId, userId })
+    ? await structureIdea({ title: parsed.data.title, description: typedDescription }, { organisationId, userId }, requestedAt)
     : null;
   const structured = structuring?.status === "structured" ? structuring.idea : null;
   const llmNotice = structuring?.status === "budget_exhausted" ? LLM_BUDGET_NOTICE : undefined;
@@ -407,7 +408,7 @@ export async function createBugAction(
         },
       });
       // The LLM call that wrote it up, if one did, now names the ticket (#llm-budget).
-      if (structuring && "usageId" in structuring) await linkLlmUsageToTicket(tx, structuring.usageId, created.id);
+      if (structuring && "usageId" in structuring && structuring.usageId) await linkLlmUsageToTicket(tx, structuring.usageId, created.id);
       return created;
     }, files.length ? FILE_TRANSACTION : undefined);
   } catch (error) {
@@ -416,7 +417,7 @@ export async function createBugAction(
     return { error: callFileMessage(error) };
   }
   // #jev-review: Jev judges it now: it opens at once, or waits in Feedback for people to review it. Never fails the filing.
-  if (!marketing) await reviewNewTicket(ticket.id, { organisationId, userId });
+  if (!marketing) await reviewNewTicket(ticket.id, { organisationId, userId }, requestedAt);
 
   revalidatePath("/[org]/[project]", "layout");
   const href = ticketPath(refOf(targetProject), ticket.number);

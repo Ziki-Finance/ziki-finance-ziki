@@ -61,3 +61,6 @@ next-env.d.ts
 # in node_modules/.cache instead, outside the inputs they hash.
 .test-output.txt
 .verify-output.txt
+
+# The AI usage log (docs/ai.md), when it is written beside the server.
+/logs/

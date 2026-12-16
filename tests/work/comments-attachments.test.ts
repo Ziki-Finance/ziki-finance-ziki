@@ -51,13 +51,13 @@ vi.mock("@/lib/security/secret-guard", () => ({ checkPostForSecrets: vi.fn(async
 import { replyToDesign, acknowledgeDesign } from "@/lib/design-acknowledgement";
 import { addPlanSuggestion } from "@/lib/ticket-plan";
 const assistant = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/ziki-llm", () => ({ askZikiLlm: assistant }));
+const speech = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai", () => ({ askClaude: assistant, askOpenRouter: speech }));
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { GET, DELETE } from "@/app/api/attachments/[id]/route";
 import { checkAttachment } from "@/lib/attachments";
 import { transcribeAudioJob } from "@/lib/jobs/audio";
-import { MAX_ATTEMPTS } from "@/lib/jobs/queue";
 import { canDeleteComment, canEditComment } from "@/lib/comment-permissions";
 import { markLineCommentAddressed, parsePatch } from "@/lib/line-comments";
 
@@ -279,38 +279,40 @@ describe("audio attachments", () => {
   });
 });
 
-vi.mock("@/lib/llm-budget", () => ({
-  reserveLlmBudget: async () => ({ ok: true, reservation: { id: "speech" } }),
-  settleLlmUsage: vi.fn(), releaseLlmReservation: vi.fn(), linkLlmUsageToTicket: vi.fn(),
-}));
+vi.mock("@/lib/llm-budget", () => ({ linkLlmUsageToTicket: vi.fn() }));
 
 describe("background voice notes", () => {
-  const job = { bugId: "ticket", commentId: "comment", fileIds: ["voice"], writeReport: false };
+  const requestedAt = "2026-12-16T10:00:00.000Z";
+  const job = { bugId: "ticket", commentId: "comment", fileIds: ["voice"], writeReport: false, requestedAt };
   const read = vi.mocked(prisma.attachment.findFirst) as unknown as ReturnType<typeof vi.fn>;
   const write = vi.mocked(prisma.attachment.updateMany) as unknown as ReturnType<typeof vi.fn>;
 
-  async function processNote(response: Response, attempt = 1, status = "pending") {
+  /** Runs the job with Whisper (through lib/ai.ts) answering `response`; returns how many calls it made. */
+  async function processNote(response: Response, status = "pending") {
     const ticket = vi.mocked(prisma.bug.findFirst) as unknown as ReturnType<typeof vi.fn>;
     ticket.mockResolvedValueOnce({ organisationId: "org" });
     write.mockReset().mockResolvedValue({ count: 1 });
     read.mockReset().mockResolvedValueOnce({ transcriptionStatus: status, comment: { agentId: "author" } })
       .mockResolvedValueOnce({ contentType: "audio/webm", data: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]) });
-    const fetchSpeech = vi.fn(async () => response);
-    vi.stubEnv("OPEN_ROUTER_KEY", "test-only");
-    vi.stubGlobal("fetch", fetchSpeech);
-    try {
-      await transcribeAudioJob(job, attempt);
-      return fetchSpeech.mock.calls.length;
-    } finally {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-    }
+    speech.mockReset().mockImplementation(async (_request: unknown, input: { read: (status: number, body: unknown) => { value: unknown } }) => {
+      const answer = input.read(response.status, await response.json().catch(() => null));
+      return response.ok && answer.value !== null
+        ? { status: "ok", value: answer.value, usageId: "speech", costMicroUsd: 1, budget: {} }
+        : { status: "failed", usageId: "speech", budget: {} };
+    });
+    await transcribeAudioJob(job);
+    return speech.mock.calls.length;
   }
 
   it("keeps the transcript with the recording and never pays again for a completed file", async () => {
     await processNote(Response.json({ text: "  Save is broken. ", usage: { seconds: 2 } }));
     expect(write.mock.calls[0][0].data).toEqual({ transcriptionStatus: "ready", transcript: "Save is broken." });
-    expect(await processNote(new Response(), 2, "ready")).toBe(0);
+    // Charged to the organisation for the comment's author, dated when the comment was posted.
+    expect(speech).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: { organisationId: "org", agentId: "author" }, purpose: "audio_transcription", requestedAt: new Date(requestedAt) }),
+      expect.objectContaining({ path: "/v1/audio/transcriptions" }),
+    );
+    expect(await processNote(new Response(), "ready")).toBe(0);
     expect(write.mock.calls).toHaveLength(0);
   });
 
@@ -318,7 +320,7 @@ describe("background voice notes", () => {
     const ticket = vi.mocked(prisma.bug.findFirst) as unknown as ReturnType<typeof vi.fn>;
     ticket.mockResolvedValueOnce(null);
     read.mockReset();
-    await transcribeAudioJob(job, 1);
+    await transcribeAudioJob(job);
     expect(read.mock.calls).toHaveLength(0);
   });
 
@@ -330,9 +332,8 @@ describe("background voice notes", () => {
   it("keeps silence distinct from a service failure and never stores provider diagnostics", async () => {
     await processNote(Response.json({ text: " ", usage: { seconds: 1 } }));
     expect(write.mock.calls[0][0].data).toEqual({ transcriptionStatus: "silent" });
-    await expect(processNote(new Response("private diagnostics", { status: 503 }))).rejects.toThrow(/^Audio transcription will retry$/);
-    expect(write.mock.calls).toHaveLength(0);
-    await processNote(new Response("private diagnostics", { status: 503 }), MAX_ATTEMPTS);
+    // A failed call is final at once: marked failed, never retried.
+    expect(await processNote(new Response("private diagnostics", { status: 503 }))).toBe(1);
     expect(write.mock.calls[0][0].data).toEqual({ transcriptionStatus: "failed" });
   });
 });
@@ -376,9 +377,9 @@ describe("feedback on lines of a pull request (#694)", () => {
 });
 
 it("saves human marks before AI, keeps one reply on the same revision and ends pending work on failure", async () => {
-  const saved: { id: string; body: string; replyPending?: boolean; zikiReplyToId?: string; designId: string }[] = [];
+  const saved: { id: string; body: string; replyPending?: boolean; zikiReplyToId?: string; designId: string; createdAt: Date }[] = [];
   saveSuggestion.mockImplementation(async ({ data }) => {
-    const row = { ...data, id: String(saved.length) };
+    const row = { ...data, id: String(saved.length), createdAt: new Date(Date.UTC(2026, 11, 1, saved.length)) };
     saved.push(row);
     return row;
   });
@@ -389,7 +390,7 @@ it("saves human marks before AI, keeps one reply on the same revision and ends p
     if (row) row.replyPending = false;
     return { count: row ? 1 : 0 };
   }) as never);
-  assistant.mockImplementationOnce(async input => ({
+  assistant.mockImplementationOnce(async (_request, input) => ({
     status: "ok", value: { reply: input.messages[0].content.includes("Remember the last device") &&
       input.messages[0].content.includes("Allow reconnection") && input.image ? "Got it. Show the last project first. Is that correct?" : "",
       blocker: "clear", clarification: "Should it have a separate label?" },
@@ -404,6 +405,8 @@ it("saves human marks before AI, keeps one reply on the same revision and ends p
   await replyToDesign(first);
   await replyToDesign(first);
   expect(saved[1]).toMatchObject({ zikiReplyToId: first, designId: "screen", body: "Got it. Show the last project first." });
+  // Asked when the reviewer left the feedback, and charged to them.
+  expect(assistant.mock.calls[0][0]).toMatchObject({ requestedAt: saved[0].createdAt, actor: { userId: "member" }, purpose: "design_feedback" });
   const agent = await addPlanSuggestion({ ...feedback, agentId: "agent" });
   await replyToDesign(agent);
   const last = await addPlanSuggestion({ ...feedback, body: "Move this one" });
@@ -411,9 +414,9 @@ it("saves human marks before AI, keeps one reply on the same revision and ends p
   expect(saved).toHaveLength(4);
   expect(saved[3]).toMatchObject({ body: "Move this one", replyPending: false });
   await expect(addPlanSuggestion({ ...feedback, design: { ...feedback.design, version: 1 } })).rejects.toThrow();
-  await expect(acknowledgeDesign({ designId: "screen", arrows: [], body: "Remove the banner" })).resolves.not.toContain("?");
+  await expect(acknowledgeDesign({ designId: "screen", arrows: [], body: "Remove the banner", requestedAt: new Date() })).resolves.not.toContain("?");
   assistant.mockResolvedValueOnce({ status: "ok", value: { reply: "You want one removed.", blocker: "unknown_target",
     clarification: "Which of the two banners? Can you confirm?" } });
-  await expect(acknowledgeDesign({ designId: "screen", authorId: "member", arrows: [], body: "Remove it" }))
+  await expect(acknowledgeDesign({ designId: "screen", authorId: "member", arrows: [], body: "Remove it", requestedAt: new Date() }))
     .resolves.toBe("You want one removed. Which of the two banners?");
 });

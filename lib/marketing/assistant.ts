@@ -1,35 +1,25 @@
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
+import { claudeTurn, type AiRequest, type ClaudeToolTurn, type ClaudeTurnParams } from "@/lib/ai";
 import { logger } from "@/lib/logger";
 import { MARKETING_ASSISTANT_MESSAGE_MAX, type MarketingTurn } from "@/lib/marketing/assistant-shared";
-import { toolParameters, type GenericTool, type ToolSpec } from "@/lib/marketing/assistant-tools";
+import { toolParameters, type GenericTool } from "@/lib/marketing/assistant-tools";
 
 /**
  * The tool-calling chat Ziki's assistants share (#assistants): the project chat (lib/project-chat/assistant.ts) runs
  * on `runAssistant`. The Marketing box no longer chats: it splits requests into assets and tickets
- * (lib/marketing/request-split.ts).
- *
- * `ZIKI_AI_PROVIDER` picks the model:
- * - `openrouter`: OPENROUTER_API_KEY, OPENROUTER_MODEL (default a free model).
- *   The model must support tool calling.
- * - `anthropic` (the default when unset): ZIKI_CLAUDE_API_KEY, as Ziki's other
- *   Claude features use.
+ * (lib/marketing/request-split.ts). Each step is one Claude turn through lib/ai.ts (#ai), charged to the organisation.
  */
 
 /** Most turns of history sent to the model; older ones are dropped. */
 export const MARKETING_ASSISTANT_HISTORY_MAX = 20;
 /** Model calls in one reply: tool rounds, then a last call where it must answer in text. */
 const MAX_STEPS = 6;
-
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const OPENROUTER_DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free";
-const CLAUDE_MODEL = "claude-sonnet-5-5";
-const TIMEOUT_MS = 60_000;
 const MAX_TOKENS = 3000;
 
 const UNAVAILABLE = "The assistant can't answer right now. Try again in a moment.";
 const BUSY = "The assistant is busy (rate limit reached). Try again in a minute.";
 const NOT_SET_UP = "The assistant isn't set up on this server.";
+const NO_ALLOWANCE = "Your organisation's AI allowance for today is used up. Try again tomorrow.";
 
 /** The message a person sees, with what actually went wrong after it (#assistant-errors), so they can act on it. */
 const withDetail = (message: string, detail: string) => `${message} Details: ${detail}`;
@@ -51,31 +41,18 @@ export function cleanMarketingHistory(history: unknown): MarketingTurn[] {
 }
 
 /** A tool call the model asked for, its input not yet checked. */
-type ToolCall = { id: string; name: string; input: unknown; inputError?: string };
+type ToolCall = { id: string; name: string; input: unknown };
 type ToolResult = { id: string; name: string; content: string; isError: boolean };
-/** One model call's outcome: its text, and the tools it wants run (none when it has answered). */
-type Step = { text: string; calls: ToolCall[] };
-
-/** A provider's conversation: it records its own turns in its own format. */
-interface Conversation {
-  /** `final`: the tools stay listed, but the model must answer in text. */
-  step(tools: ToolSpec[], final: boolean): Promise<Step>;
-  addResults(results: ToolResult[]): void;
-}
-
-class ProviderError extends Error {
-  constructor(readonly userMessage: string, log: string) {
-    super(log);
-  }
-}
+type Step = { ok: true; turn: ClaudeToolTurn } | { ok: false; error: string };
 
 /**
- * Any of Ziki's assistants (#assistants): the model in `ZIKI_AI_PROVIDER`, the system prompt, the tools it may call
- * for `context`, and the conversation, whose last turn is the person's. Tool calls run one at a time, then it answers
- * in text. `fallback` is the reply when the model ends without text but its tools did something worth saying.
+ * Any of Ziki's assistants (#assistants): the system prompt, the tools it may call for `context`, and the conversation,
+ * whose last turn is the person's. Each step is one Claude turn, at most MAX_STEPS; tool calls run one at a time, then
+ * it answers in text. A step that fails ends the run. `fallback` is the reply when the model ends without text but its
+ * tools did something worth saying. `request` is who asked, when and what for: every step is charged to it.
  */
 export async function runAssistant<C, R>(options: {
-  label: string;
+  request: Omit<AiRequest, "model" | "worstCase">;
   system: string;
   turns: MarketingTurn[];
   tools: GenericTool<C, R>[];
@@ -83,56 +60,65 @@ export async function runAssistant<C, R>(options: {
   run: R;
   fallback?: (run: R) => string | null;
 }): Promise<{ ok: true; reply: string; run: R } | { ok: false; error: string }> {
-  const { label, system, turns, tools, context, run } = options;
-  const log = `[${label}]`;
-  const provider = process.env.ZIKI_AI_PROVIDER?.trim().toLowerCase() || "anthropic";
-
-  let conversation: Conversation;
-  if (provider === "openrouter") {
-    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-    if (!apiKey) {
-      logger.error(`${log} ZIKI_AI_PROVIDER is openrouter but OPENROUTER_API_KEY isn't set.`);
-      return { ok: false, error: withDetail(NOT_SET_UP, "ZIKI_AI_PROVIDER is openrouter but OPENROUTER_API_KEY isn't set.") };
-    }
-    conversation = new OpenRouterConversation(apiKey, process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL, system, turns);
-  } else if (provider === "anthropic") {
-    const apiKey = process.env.ZIKI_CLAUDE_API_KEY?.trim();
-    if (!apiKey) {
-      logger.error(`${log} ZIKI_CLAUDE_API_KEY isn't set.`);
-      return { ok: false, error: withDetail(NOT_SET_UP, "ZIKI_CLAUDE_API_KEY isn't set.") };
-    }
-    conversation = new ClaudeConversation(apiKey, system, turns);
-  } else {
-    logger.error(`${log} ZIKI_AI_PROVIDER "${provider}" isn't supported here. Use "openrouter" or "anthropic".`);
-    return { ok: false, error: withDetail(NOT_SET_UP, `ZIKI_AI_PROVIDER "${provider}" isn't supported. Use "openrouter" or "anthropic".`) };
-  }
-
+  const { request, system, turns, tools, context, run } = options;
+  const log = `[${request.where}]`;
+  const messages: ClaudeTurnParams["messages"] = turns.map((turn) => ({ role: turn.role, content: turn.text }));
+  const toolList: ClaudeTurnParams["tools"] = tools.map((definition) => ({ name: definition.name, description: definition.description, input_schema: toolParameters(definition) }));
   const byName = new Map(tools.map((definition) => [definition.name, definition]));
+
   try {
     for (let step = 1; step <= MAX_STEPS; step++) {
       const final = step === MAX_STEPS;
-      const { text, calls } = await conversation.step(tools, final);
-      if (final || !calls.length) {
+      const answered = await turn(request, { system, messages, tools: toolList, maxTokens: MAX_TOKENS, final }, log);
+      if (!answered.ok) return answered;
+      const response = answered.turn;
+      if (response.stop_reason === "refusal") return { ok: false, error: withDetail("The assistant can't help with that.", "Claude refused.") };
+      messages.push({ role: "assistant", content: response.content });
+      const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+      const calls: ToolCall[] = !final && response.stop_reason === "tool_use"
+        ? response.content.flatMap((block) => (block.type === "tool_use" ? [{ id: block.id, name: block.name, input: block.input }] : []))
+        : [];
+      if (!calls.length) {
         const reply = plainText(text) || options.fallback?.(run) || "";
         if (reply) return { ok: true, reply, run };
-        logger.warn(`${log} The model returned no text.`, { provider });
-        return { ok: false, error: withDetail(UNAVAILABLE, `the model (${provider}) returned no text.`) };
+        logger.warn(`${log} The model returned no text.`);
+        return { ok: false, error: withDetail(UNAVAILABLE, "the model returned no text.") };
       }
       // One at a time: results keep their order, and nothing is repeated in parallel.
       const results: ToolResult[] = [];
       for (const call of calls) results.push(await runTool(call, byName, context, run, log));
-      conversation.addResults(results);
+      messages.push({
+        role: "user",
+        content: results.map((result) => ({ type: "tool_result" as const, tool_use_id: result.id, content: result.content, ...(result.isError ? { is_error: true } : {}) })),
+      });
     }
   } catch (error) {
-    if (error instanceof ProviderError) {
-      logger.error(`${log} ${error.message}`);
-      return { ok: false, error: withDetail(error.userMessage, error.message) };
-    }
     const detail = error instanceof Error ? error.message : String(error);
     logger.error(`${log} The assistant failed.`, detail);
     return { ok: false, error: withDetail(UNAVAILABLE, detail) };
   }
   return { ok: false, error: withDetail(UNAVAILABLE, "no answer after the most steps allowed.") };
+}
+
+/** One Claude turn, or what the person is told when there is none. */
+async function turn(request: Omit<AiRequest, "model" | "worstCase">, input: ClaudeTurnParams, log: string): Promise<Step> {
+  const outcome = await claudeTurn(request, input);
+  switch (outcome.status) {
+    case "ok":
+      return { ok: true, turn: outcome.value };
+    case "not_configured":
+      logger.error(`${log} No Claude key, LLM allowance or model price is set.`);
+      return { ok: false, error: withDetail(NOT_SET_UP, "no Claude key, AI allowance or model price is set.") };
+    case "budget_exhausted":
+      return { ok: false, error: NO_ALLOWANCE };
+    case "stale":
+      return { ok: false, error: withDetail(UNAVAILABLE, "the request is too old.") };
+    case "failed":
+      logger.error(`${log} The Claude call failed.`, { httpStatus: outcome.httpStatus });
+      return outcome.httpStatus === 429
+        ? { ok: false, error: withDetail(BUSY, "Claude rate limit reached.") }
+        : { ok: false, error: withDetail(UNAVAILABLE, `the Claude call failed${outcome.httpStatus ? ` (${outcome.httpStatus})` : ""}.`) };
+  }
 }
 
 /** The page shows replies as plain text: drop the Markdown bold, italics and headings models add anyway. */
@@ -149,7 +135,6 @@ async function runTool<C, R>(call: ToolCall, tools: Map<string, GenericTool<C, R
   const fail = (content: string): ToolResult => ({ id: call.id, name: call.name, content: `Error: ${content}`, isError: true });
   const definition = tools.get(call.name);
   if (!definition) return fail(`There is no tool named "${call.name}".`);
-  if (call.inputError) return fail(call.inputError);
   const parsed = definition.input.safeParse(call.input ?? {});
   if (!parsed.success) {
     return fail(`The input doesn't match the tool's schema: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")}`);
@@ -159,126 +144,5 @@ async function runTool<C, R>(call: ToolCall, tools: Map<string, GenericTool<C, R
   } catch (error) {
     if (!(error instanceof Error)) logger.warn(`${log} A tool failed.`, { tool: call.name });
     return fail(error instanceof Error && error.message ? error.message : "The tool failed.");
-  }
-}
-
-type OpenAiMessage =
-  | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
-  | { role: "tool"; tool_call_id: string; content: string };
-
-/** OpenRouter's OpenAI-format chat, with function tools. */
-class OpenRouterConversation implements Conversation {
-  private readonly messages: OpenAiMessage[];
-
-  constructor(private readonly apiKey: string, private readonly model: string, system: string, turns: MarketingTurn[]) {
-    this.messages = [{ role: "system", content: system }, ...turns.map((turn) => ({ role: turn.role, content: turn.text }))];
-  }
-
-  async step(tools: ToolSpec[], final: boolean): Promise<Step> {
-    let response: Response;
-    try {
-      response = await fetch(OPENROUTER_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://ziki.dev",
-          "X-Title": "Ziki",
-        },
-        body: JSON.stringify({
-          model: this.model,
-          max_tokens: MAX_TOKENS,
-          messages: this.messages,
-          tools: tools.map((definition) => ({ type: "function", function: { name: definition.name, description: definition.description, parameters: toolParameters(definition) } })),
-          ...(final ? { tool_choice: "none" } : {}),
-        }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch (error) {
-      throw new ProviderError(UNAVAILABLE, `OpenRouter request failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-
-    const body = await response.json().catch(() => null) as {
-      choices?: { message?: { content?: string | null; tool_calls?: { id: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string }[];
-      error?: { message?: string };
-    } | null;
-    if (!response.ok) {
-      throw new ProviderError(response.status === 429 ? BUSY : UNAVAILABLE, `OpenRouter answered ${response.status}: ${body?.error?.message ?? ""}`);
-    }
-    const choice = body?.choices?.[0];
-    const message = choice?.message;
-    if (!message) throw new ProviderError(UNAVAILABLE, `OpenRouter returned no message (${this.model}).`);
-
-    // A turn cut off at max_tokens may hold a half-written call: don't run it.
-    const rawCalls = final || choice.finish_reason === "length" ? [] : message.tool_calls ?? [];
-    const calls: ToolCall[] = rawCalls.map((call) => {
-      const name = call.function?.name ?? "";
-      const raw = call.function?.arguments?.trim() || "{}";
-      try {
-        return { id: call.id, name, input: JSON.parse(raw) };
-      } catch {
-        return { id: call.id, name, input: {}, inputError: "The tool's arguments weren't valid JSON." };
-      }
-    });
-    this.messages.push({
-      role: "assistant",
-      content: message.content ?? null,
-      ...(rawCalls.length
-        ? { tool_calls: rawCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.function?.name ?? "", arguments: call.function?.arguments ?? "{}" } })) }
-        : {}),
-    });
-    return { text: message.content ?? "", calls };
-  }
-
-  addResults(results: ToolResult[]): void {
-    for (const result of results) this.messages.push({ role: "tool", tool_call_id: result.id, content: result.content });
-  }
-}
-
-/** Claude, with client tools. Its own turns are sent back exactly as returned. */
-class ClaudeConversation implements Conversation {
-  private readonly client: Anthropic;
-  private readonly messages: Anthropic.Beta.BetaMessageParam[];
-
-  constructor(apiKey: string, private readonly system: string, turns: MarketingTurn[]) {
-    this.client = new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetries: 1 });
-    this.messages = turns.map((turn) => ({ role: turn.role, content: turn.text }));
-  }
-
-  async step(tools: ToolSpec[], final: boolean): Promise<Step> {
-    let response: Anthropic.Beta.BetaMessage;
-    try {
-      response = await this.client.beta.messages.create({
-        model: CLAUDE_MODEL,
-        max_tokens: MAX_TOKENS,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        output_config: { effort: "low" },
-        system: this.system,
-        messages: this.messages,
-        tools: tools.map((definition) => ({ name: definition.name, description: definition.description, input_schema: toolParameters(definition) as Anthropic.Beta.BetaTool.InputSchema })),
-        ...(final ? { tool_choice: { type: "none" as const } } : {}),
-      });
-    } catch (error) {
-      if (error instanceof Anthropic.RateLimitError) throw new ProviderError(BUSY, "Claude rate limit reached.");
-      if (error instanceof Anthropic.APIError) throw new ProviderError(UNAVAILABLE, `Claude API error ${error.status}: ${error.message}`);
-      throw error;
-    }
-    if (response.stop_reason === "refusal") throw new ProviderError("The assistant can't help with that.", "Claude refused.");
-
-    this.messages.push({ role: "assistant", content: response.content });
-    const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
-    const calls = !final && response.stop_reason === "tool_use"
-      ? response.content.flatMap((block) => (block.type === "tool_use" ? [{ id: block.id, name: block.name, input: block.input }] : []))
-      : [];
-    return { text, calls };
-  }
-
-  addResults(results: ToolResult[]): void {
-    this.messages.push({
-      role: "user",
-      content: results.map((result) => ({ type: "tool_result" as const, tool_use_id: result.id, content: result.content, ...(result.isError ? { is_error: true } : {}) })),
-    });
   }
 }

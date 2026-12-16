@@ -3,7 +3,7 @@ import type { JevAnswer } from "@/lib/jev";
 
 /**
  * #jev-review, #one-ticket: what happens to a new ticket in Feedback after Jev judges it (lib/ticket-review.ts), and how
- * people review the tickets it holds. Jev itself is a stand-in here (`deps.ask`); the database is an in-memory ticket
+ * people review the tickets it holds. Jev's call through lib/ai.ts is a stand-in here; the database is an in-memory ticket
  * behind a mocked Prisma client. A ticket keeps its id and number throughout: approving it moves it to Open, a
  * rejection closes it as rejected.
  */
@@ -55,17 +55,14 @@ const db = vi.hoisted(() => ({
   issueClaim: { findMany: vi.fn(async () => []), updateMany: vi.fn() },
 }));
 const publish = vi.hoisted(() => vi.fn());
-const budget = vi.hoisted(() => ({
-  reserveLlmBudget: vi.fn(),
-  settleLlmUsage: vi.fn(),
-  releaseLlmReservation: vi.fn(),
-  linkLlmUsageToTicket: vi.fn(),
-}));
+const budget = vi.hoisted(() => ({ linkLlmUsageToTicket: vi.fn() }));
+const ai = vi.hoisted(() => ({ askOpenRouter: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/llm-budget", () => budget);
+vi.mock("@/lib/ai", () => ai);
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
 import { ownerApproveTicket, recordTicketReview, reviewNewTicket } from "@/lib/ticket-review";
@@ -76,7 +73,15 @@ const usage = { inputTokens: 528, outputTokens: 47, reportedCostUsd: 0.000022176
 const answer = (choice: "auto_approve" | "human_review" | "escalated_review", confidence = 0.95, category: ReviewCategory | null = null): JevAnswer => ({
   ok: true, model: "typesafe/jev-1.14-20261014", choice, probabilities: { [choice]: confidence }, confidence, category, usage,
 });
-const askWith = (result: JevAnswer) => vi.fn(async () => result);
+const requestedAt = new Date();
+/** Jev, through lib/ai.ts, answers this: a usable answer is ok, anything else a failed call. */
+const jevSays = (result: JevAnswer) => ai.askOpenRouter.mockResolvedValue(
+  result.ok ? { status: "ok", value: result, usageId: "u1", costMicroUsd: 25, budget: {} } : { status: "failed", usageId: "u1", budget: {} },
+);
+const judge = (result: JevAnswer) => {
+  jevSays(result);
+  return reviewNewTicket("b1", actor, requestedAt);
+};
 
 function freshTicket(overrides: Partial<TicketRow> = {}): TicketRow {
   return {
@@ -95,7 +100,6 @@ const held = (substatus: "needs_review" | "needs_escalated_review", needed: numb
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("OPEN_ROUTER_KEY", "test-key");
   state.ticket = freshTicket();
   state.org = { reviewApprovalsNeeded: 1, escalatedReviewApprovalsNeeded: 2 };
   state.reviews = [];
@@ -138,13 +142,11 @@ beforeEach(() => {
     state.memberships.get(where.organisationId_userId.userId) ?? null);
   db.projectMembership.findUnique.mockResolvedValue(null);
 
-  budget.reserveLlmBudget.mockResolvedValue({ ok: true, reservation: { id: "u1", organisationId: "t1", model: "typesafe/jev-1.14", reservedMicroUsd: 200 } });
-  budget.settleLlmUsage.mockResolvedValue(25);
 });
 
 describe("reviewNewTicket", () => {
   it("opens a confidently approved ticket at once, keeping its id and number", async () => {
-    const result = await reviewNewTicket("b1", actor, { ask: askWith(answer("auto_approve", 0.96)) });
+    const result = await judge(answer("auto_approve", 0.96));
 
     expect(result).toMatchObject({ substatus: "open", approved: true });
     // No confirmation step: Open, claimable at once.
@@ -157,69 +159,69 @@ describe("reviewNewTicket", () => {
   });
 
   it("holds a ticket for review with the organisation's count", async () => {
-    const result = await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review")) });
+    const result = await judge(answer("human_review"));
     expect(result).toMatchObject({ substatus: "needs_review", approvalsNeeded: 1, approved: false });
     expect(state.ticket).toMatchObject({ status: "feedback", substatus: "needs_review", reviewApprovalsNeeded: 1 });
     expect(publish).not.toHaveBeenCalled();
   });
 
   it("holds a ticket for escalated review with the organisation's escalated count", async () => {
-    const result = await reviewNewTicket("b1", actor, { ask: askWith(answer("escalated_review", 1)) });
+    const result = await judge(answer("escalated_review", 1));
     expect(result).toMatchObject({ substatus: "needs_escalated_review", approvalsNeeded: 2 });
     expect(state.ticket).toMatchObject({ status: "feedback", substatus: "needs_escalated_review", reviewApprovalsNeeded: 2 });
   });
 
   it("takes the counts from the organisation's settings when the ticket is held", async () => {
     state.org = { reviewApprovalsNeeded: 3, escalatedReviewApprovalsNeeded: 5 };
-    await reviewNewTicket("b1", actor, { ask: askWith(answer("escalated_review", 1)) });
+    await judge(answer("escalated_review", 1));
     expect(state.ticket.reviewApprovalsNeeded).toBe(5);
   });
 
   it("holds a low-confidence approval for review", async () => {
-    const result = await reviewNewTicket("b1", actor, { ask: askWith(answer("auto_approve", 0.55)) });
+    const result = await judge(answer("auto_approve", 0.55));
     expect(result).toMatchObject({ substatus: "needs_review", approvalsNeeded: 1 });
     expect(state.ticket.jevResult).toMatchObject({ choice: "auto_approve", outcome: "human_review", reason: "low_confidence" });
   });
 
-  it("holds a ticket for review when Jev fails, and gives back the reservation when it used nothing", async () => {
-    const ask = askWith({ ok: false, model: "typesafe/jev-1.14", reason: "timeout", usage: null });
-    const result = await reviewNewTicket("b1", actor, { ask });
+  it("holds a ticket for review when Jev's call fails, once, with no retry", async () => {
+    ai.askOpenRouter.mockResolvedValue({ status: "failed", usageId: "u1", budget: {} });
+    const result = await reviewNewTicket("b1", actor, requestedAt);
     expect(result).toMatchObject({ substatus: "needs_review" });
-    expect(state.ticket.jevResult).toMatchObject({ reason: "timeout", called: true, costMicroUsd: 0 });
-    expect(budget.releaseLlmReservation).toHaveBeenCalledWith("u1");
-    expect(budget.settleLlmUsage).not.toHaveBeenCalled();
+    expect(state.ticket.jevResult).toMatchObject({ reason: "network_error", called: true, costMicroUsd: 0 });
+    expect(ai.askOpenRouter).toHaveBeenCalledTimes(1);
   });
 
-  it("holds a ticket for review when the organisation's LLM allowance is used up, without calling Jev", async () => {
-    budget.reserveLlmBudget.mockResolvedValue({ ok: false, reason: "exhausted" });
-    const ask = askWith(answer("auto_approve", 0.99));
-    const result = await reviewNewTicket("b1", actor, { ask });
-    expect(ask).not.toHaveBeenCalled();
+  it.each([
+    ["budget_exhausted", "budget_exhausted"],
+    ["not_configured", "not_configured"],
+    ["stale", "internal_error"],
+  ] as const)("holds a ticket for review when no call is made (%s)", async (status, reason) => {
+    ai.askOpenRouter.mockResolvedValue({ status, budget: {} });
+    const result = await reviewNewTicket("b1", actor, requestedAt);
     expect(result).toMatchObject({ substatus: "needs_review" });
-    expect(state.ticket.jevResult).toMatchObject({ reason: "budget_exhausted", called: false });
+    expect(state.ticket.jevResult).toMatchObject({ reason, called: false });
   });
 
   it("sends a security finding to escalated review without calling Jev or spending the allowance", async () => {
     state.ticket = freshTicket({ securityFinding: { id: "f1" } });
-    const ask = askWith(answer("auto_approve", 0.99));
-    const result = await reviewNewTicket("b1", actor, { ask });
-    expect(ask).not.toHaveBeenCalled();
-    expect(budget.reserveLlmBudget).not.toHaveBeenCalled();
+    jevSays(answer("auto_approve", 0.99));
+    const result = await reviewNewTicket("b1", actor, requestedAt);
+    expect(ai.askOpenRouter).not.toHaveBeenCalled();
     expect(result).toMatchObject({ substatus: "needs_escalated_review", approvalsNeeded: 2 });
   });
 
   it("records why Jev held it for a person (#1708), and no reason on a ticket it approved", async () => {
-    const held = await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review", 0.9, "design_change")) });
+    const held = await judge(answer("human_review", 0.9, "design_change"));
     expect(held).toMatchObject({ substatus: "needs_review", jev: { category: "design_change" } });
     expect(state.ticket.jevResult).toMatchObject({ outcome: "human_review", category: "design_change" });
 
     state.ticket = freshTicket();
-    const approved = await reviewNewTicket("b1", actor, { ask: askWith(answer("auto_approve", 0.99, "design_change")) });
+    const approved = await judge(answer("auto_approve", 0.99, "design_change"));
     expect(approved).toMatchObject({ substatus: "open", jev: { category: null } });
   });
 
   it("keeps a design change in Feedback when someone uses quick approval or the owner shortcut", async () => {
-    await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review", 0.9, "design_change")) });
+    await judge(answer("human_review", 0.9, "design_change"));
     await expect(recordTicketReview({ user: { id: "bob" }, bugId: "b1", decision: "approve" })).rejects.toMatchObject({ status: 409 });
     await expect(ownerApproveTicket({ organisationId: "t1", projectId: "p1" }, "ada", "b1")).rejects.toMatchObject({ status: 409 });
     expect(state.reviews).toHaveLength(0);
@@ -227,7 +229,7 @@ describe("reviewNewTicket", () => {
   });
 
   it("accepts a single revised screenshot, but never a stale image", async () => {
-    await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review", 0.9, "design_change")) });
+    await judge(answer("human_review", 0.9, "design_change"));
     db.ticketPlanVersion.findFirst.mockResolvedValue({
       id: "v2", planId: "plan", number: 2, resubmitted: true, designs: [{ attachmentId: "new", attachment: { filename: "Connect.png" } }],
     });
@@ -241,7 +243,7 @@ describe("reviewNewTicket", () => {
   });
 
   it("keeps a design revision request on the reviewed version and rejects stale feedback", async () => {
-    await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review", 0.9, "design_change")) });
+    await judge(answer("human_review", 0.9, "design_change"));
     db.ticketPlanVersion.findFirst.mockResolvedValue({
       id: "v2", planId: "plan", number: 2, designs: [{ attachmentId: "list" }, { attachmentId: "cards" }],
     });
@@ -256,32 +258,34 @@ describe("reviewNewTicket", () => {
 
   it("holds a security finding for escalated review as Security, without asking Jev", async () => {
     state.ticket = freshTicket({ type: { name: "Security", security: true } });
-    const ask = askWith(answer("auto_approve", 0.99));
-    const result = await reviewNewTicket("b1", actor, { ask });
-    expect(ask).not.toHaveBeenCalled();
+    jevSays(answer("auto_approve", 0.99));
+    const result = await reviewNewTicket("b1", actor, requestedAt);
+    expect(ai.askOpenRouter).not.toHaveBeenCalled();
     expect(result).toMatchObject({ substatus: "needs_escalated_review", jev: { category: "security", called: false } });
   });
 
-  it("charges the call to the filer and links it to the ticket", async () => {
-    await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review")) });
-    expect(budget.reserveLlmBudget).toHaveBeenCalledWith(expect.objectContaining({ actor, purpose: "idea_review", model: "typesafe/jev-1.14" }));
-    expect(budget.settleLlmUsage).toHaveBeenCalledWith("u1", usage, expect.any(Date), 0.000022176);
+  it("charges the call to the filer, dated when it was filed, and links it to the ticket", async () => {
+    await judge(answer("human_review"));
+    expect(ai.askOpenRouter).toHaveBeenCalledWith(
+      expect.objectContaining({ actor, purpose: "idea_review", where: "ticket-review.jev", requestedAt, model: "typesafe/jev-1.14" }),
+      expect.anything(),
+    );
     expect(budget.linkLlmUsageToTicket).toHaveBeenCalledWith(db, "u1", "b1");
   });
 
   it("leaves a ticket already judged as it is", async () => {
     held("needs_review", 1);
-    const ask = askWith(answer("auto_approve", 0.99));
-    await reviewNewTicket("b1", actor, { ask });
-    expect(ask).not.toHaveBeenCalled();
+    jevSays(answer("auto_approve", 0.99));
+    await reviewNewTicket("b1", actor, requestedAt);
+    expect(ai.askOpenRouter).not.toHaveBeenCalled();
     expect(db.bug.update).not.toHaveBeenCalled();
   });
 
   it("leaves a ticket that is no longer in Feedback as it is", async () => {
     state.ticket = freshTicket({ status: "open", substatus: "open" });
-    const ask = askWith(answer("auto_approve", 0.99));
-    await reviewNewTicket("b1", actor, { ask });
-    expect(ask).not.toHaveBeenCalled();
+    jevSays(answer("auto_approve", 0.99));
+    await reviewNewTicket("b1", actor, requestedAt);
+    expect(ai.askOpenRouter).not.toHaveBeenCalled();
     expect(db.bug.update).not.toHaveBeenCalled();
   });
 });

@@ -7,17 +7,15 @@ import { pruneAgentRows, type AgentRetentionCounts } from "@/lib/agent-retention
 import { sweepOrphanedAttachments } from "@/lib/attachment-retention";
 import { sweepOrphanedIssues } from "@/lib/orphaned-issues";
 import { sweepPipelineCleanup, type PipelineSweepResult } from "@/lib/pipeline-cleanup";
-import { sweepUndraftedIdeas } from "@/lib/cron/draft-structuring";
+import { sweepIntake } from "@/lib/cron/intake";
 import { processSearchOutbox, pruneProcessedSearchOutbox } from "@/lib/search-index";
 import { scheduleGitHubSweeps } from "@/lib/github/sweep";
 import { drainJobs, pruneDoneJobs } from "@/lib/jobs/queue";
 import { JOB_HANDLERS } from "@/lib/jobs/handlers";
 import { sweepSecurityChecks } from "@/lib/security-checks/engine";
 import { syncAllMembers } from "@/lib/billing";
-import { sweepFallback } from "@/lib/security-checks/fallback";
 import { sweepWorkAlerts, type WorkAlertSweepResult } from "@/lib/agents/work-alerts-sweep";
 import { sweepFinance } from "@/lib/finance/sweep";
-import { sweepAssetCompletion } from "@/lib/marketing/asset-completion";
 
 export const FAILURE_ALERT_THRESHOLD = 3;
 const consecutiveFailures = new Map<string, number>();
@@ -62,23 +60,11 @@ export type PlatformSweepsResult = {
       skipped?: number;
       assigned?: number;
       posted?: number;
-      fallback?: number;
       error?: string;
     };
     orphanedIssues: { status: "ok" | "error"; reopened?: number; error?: string };
     pipelineCleanup: { status: "ok" | "error"; error?: string } & Partial<PipelineSweepResult>;
-    draftStructuring: {
-      status: "ok" | "error";
-      structured?: number;
-      asked?: number;
-      written?: number;
-      reminded?: number;
-      flagged?: number;
-      skipped?: number;
-      failed?: number;
-      error?: string;
-    };
-    assetCompletion: { status: "ok" | "error"; rated?: number; skipped?: number; error?: string };
+    intake: { status: "ok" | "error"; asked?: number; reminded?: number; failed?: number; error?: string };
     githubStatus: { status: "ok" | "error"; sweepsQueued?: number; ran?: number; failed?: number; pruned?: number; error?: string };
     planMembers: { status: "ok" | "error"; checked?: number; synced?: number; error?: string };
     deliveries: { status: "ok" | "error"; processed?: number; error?: string };
@@ -122,8 +108,7 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
         securityChecks: { status: "ok" },
         orphanedIssues: { status: "ok" },
         pipelineCleanup: { status: "ok" },
-        draftStructuring: { status: "ok" },
-        assetCompletion: { status: "ok" },
+        intake: { status: "ok" },
         githubStatus: { status: "ok" },
         planMembers: { status: "ok" },
         deliveries: { status: "ok" },
@@ -165,15 +150,13 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       result.sweeps.claims = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
-    // 2a. Security checks (#security-checks): start proven checks (Ziki AI splits them),
-    // take back stale parts (agents get parts by asking for them) and post finished
-    // reports (Ziki AI summary).
+    // 2a. Security checks (#security-checks): start proven checks (the core checklist splits them),
+    // take back stale parts (agents get parts by asking for them) and post finished reports.
+    // No AI: nothing scheduled ever calls it (#ai), and Ziki never checks a part itself.
     try {
       const res = await sweepSecurityChecks(prisma);
-      // Parts no agent picked up in time are done by Ziki's own security agent, so a check always finishes.
-      const fallback = await sweepFallback(prisma);
       recordSweepSuccess("securityChecks");
-      result.sweeps.securityChecks = { status: "ok", ...res, fallback: fallback.worked };
+      result.sweeps.securityChecks = { status: "ok", ...res };
     } catch (err) {
       recordSweepFailure("securityChecks", err);
       result.sweeps.securityChecks = { status: "error", error: err instanceof Error ? err.message : String(err) };
@@ -200,36 +183,14 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       result.sweeps.pipelineCleanup = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
-    // 2c. Draft Idea Auto-Structuring (#682, #685)
+    // 2c. Follow-up questions for thin requests and their reminders (#754). Fixed questions, no AI.
     try {
-      const res = await sweepUndraftedIdeas();
-      recordSweepSuccess("draftStructuring");
-      result.sweeps.draftStructuring = {
-        status: "ok",
-        structured: res.structured,
-        asked: res.asked,
-        written: res.written,
-        reminded: res.reminded,
-        flagged: res.flagged,
-        skipped: res.skipped,
-        failed: res.failed,
-      };
+      const res = await sweepIntake();
+      recordSweepSuccess("intake");
+      result.sweeps.intake = { status: "ok", asked: res.asked, reminded: res.reminded, failed: res.failed };
     } catch (err) {
-      recordSweepFailure("draftStructuring", err);
-      result.sweeps.draftStructuring = {
-        status: "error",
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
-
-    // 2d. Asset completion (#asset-completion): judge again the marketing assets whose work moved.
-    try {
-      const res = await sweepAssetCompletion();
-      recordSweepSuccess("assetCompletion");
-      result.sweeps.assetCompletion = { status: "ok", ...res };
-    } catch (err) {
-      recordSweepFailure("assetCompletion", err);
-      result.sweeps.assetCompletion = { status: "error", error: err instanceof Error ? err.message : String(err) };
+      recordSweepFailure("intake", err);
+      result.sweeps.intake = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
     // 3. Background jobs (lib/jobs/queue.ts): queue each GitHub installation's sweep once per 8-hour window, run the
@@ -308,7 +269,7 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       jobReviewOffers: result.sweeps.jobReviewOffers,
       claims: result.sweeps.claims,
       orphanedIssues: result.sweeps.orphanedIssues,
-      draftStructuring: result.sweeps.draftStructuring,
+      intake: result.sweeps.intake,
       deliveries: result.sweeps.deliveries,
       retention: result.sweeps.retention,
       searchIndex: result.sweeps.searchIndex,

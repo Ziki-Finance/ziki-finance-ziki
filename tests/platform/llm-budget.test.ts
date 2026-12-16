@@ -286,7 +286,8 @@ import {
   settleLlmUsage,
   utcDay,
 } from "@/lib/llm-budget";
-import { STRUCTURING_MODEL, structureIdea } from "@/lib/idea-structuring";
+import { structureIdea } from "@/lib/idea-structuring";
+import { ZIKI_LLM_MODEL, aiLogLine, aiUsageLogPath } from "@/lib/ai";
 import { marketingQuotaLow, planFromAnswer, splitMarketingRequest, SPLIT_PURPOSE, type SplitAnswer, type SplitContext } from "@/lib/marketing/request-split";
 import { POST as createLlmStructured } from "@/app/api/v1/issues/llm-structured/route";
 import { POST as createPlain } from "@/app/api/v1/issues/route";
@@ -346,7 +347,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   db.current = client(null);
   store.settings = { freeDailyMicroUsd: usd(0.1), paidDailyMicroUsd: usd(1) };
-  store.rates = new Map([[STRUCTURING_MODEL, { model: STRUCTURING_MODEL, inputUsdPerMillion: new Prisma.Decimal(3), outputUsdPerMillion: new Prisma.Decimal(15) }]]);
+  store.rates = new Map([[ZIKI_LLM_MODEL, { model: ZIKI_LLM_MODEL, inputUsdPerMillion: new Prisma.Decimal(3), outputUsdPerMillion: new Prisma.Decimal(15) }]]);
   store.usages = [];
   store.subs = [];
   store.memberships = [
@@ -379,20 +380,20 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
       reservedDuringCall = spent("org-a");
       return answer();
     });
-    const outcome = await structureIdea(typed, actorA);
+    const outcome = await structureIdea(typed, actorA, new Date());
 
     expect(outcome.status).toBe("structured");
     // The reservation was in place before Claude was asked, and was bigger than what it then cost.
     expect(reservedDuringCall).toBeGreaterThan(USAGE_COST);
     const [row] = usages();
     expect(row).toMatchObject({ organisationId: "org-a", userId: "ada", agentId: null, status: "settled", inputTokens: 1000, outputTokens: 500, costMicroUsd: USAGE_COST });
-    expect(outcome.status === "structured" && outcome.usage).toEqual({ model: STRUCTURING_MODEL, inputTokens: 1000, outputTokens: 500, costMicroUsd: USAGE_COST });
+    expect(outcome.status === "structured" && outcome.usage).toEqual({ model: ZIKI_LLM_MODEL, inputTokens: 1000, outputTokens: 500, costMicroUsd: USAGE_COST });
     expect((await llmBudgetFor("org-a")).remainingMicroUsd).toBe(usd(0.1) - USAGE_COST);
   });
 
   it("counts cache reads and writes as input tokens", async () => {
     claude.parse.mockResolvedValueOnce(answer({ input_tokens: 100, output_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 300 } as typeof USAGE));
-    await structureIdea(typed, actorA);
+    await structureIdea(typed, actorA, new Date());
     expect(usages()[0]).toMatchObject({ inputTokens: 600, outputTokens: 10, costMicroUsd: 600 * 3 + 10 * 15 });
   });
 
@@ -401,7 +402,7 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
     const gate = deferred<void>();
     claude.parse.mockImplementation(async () => { await gate.promise; return answer(); });
 
-    const runs = Array.from({ length: 20 }, () => structureIdea(typed, actorA));
+    const runs = Array.from({ length: 20 }, () => structureIdea(typed, actorA, new Date()));
     // Let every request reach Claude or be refused while all the calls that got through are still open.
     for (let i = 0; i < 5000 && (store.lockCalls < 20 || store.locks.size > 0); i++) await tick();
     for (let i = 0; i < 20; i++) await tick();
@@ -421,18 +422,18 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
   it("charges speech once to the filing organisation and refuses it without allowance", async () => {
     const model = "openai/whisper-large-v3-turbo";
     store.rates.set(model, { model, inputUsdPerMillion: new Prisma.Decimal(3), outputUsdPerMillion: new Prisma.Decimal(0) });
-    vi.stubEnv("OPEN_ROUTER_KEY", "mock-speech");
+    vi.stubEnv("OPENROUTER_API_KEY", "mock-speech");
     const send = vi.fn(async () => Response.json({ text: "Save is broken.", usage: { seconds: 5.94, cost: 0.00001979 } }));
     vi.stubGlobal("fetch", send);
     try {
       const file = { contentType: "audio/mpeg", data: new Uint8Array([0x49, 0x44, 0x33]) };
       const actor = { organisationId: "org-a", agentId: "agent-a" };
-      expect(await transcribeRecording(file, actor, "voice")).toMatchObject({ transcriptionStatus: "ready" });
+      expect(await transcribeRecording(file, actor, "voice", new Date())).toMatchObject({ transcriptionStatus: "ready" });
       expect(usages()).toMatchObject([{ bugId: "voice", status: "settled", purpose: "audio_transcription", costMicroUsd: 18 }]);
       expect((await llmBudgetFor("org-a")).remainingMicroUsd).toBe(usd(0.1) - 18);
       expect((await llmBudgetFor("org-b")).usedMicroUsd).toBe(0);
       store.settings = { freeDailyMicroUsd: 18, paidDailyMicroUsd: 18 };
-      expect(await transcribeRecording(file, actor, "another")).toEqual({ transcriptionStatus: "budget_exhausted" });
+      expect(await transcribeRecording(file, actor, "another", new Date())).toEqual({ transcriptionStatus: "budget_exhausted" });
       expect(send).toHaveBeenCalledTimes(1);
       expect(spent("org-a")).toBe(18);
     } finally {
@@ -442,11 +443,11 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
 
   it("refuses once the day's allowance can't cover another call, and makes no call", async () => {
     let structured = 0;
-    while ((await structureIdea(typed, actorA)).status === "structured") structured++;
+    while ((await structureIdea(typed, actorA, new Date())).status === "structured") structured++;
     expect(structured).toBeGreaterThan(0);
     const calls = claude.parse.mock.calls.length;
 
-    const outcome = await structureIdea(typed, actorA);
+    const outcome = await structureIdea(typed, actorA, new Date());
     expect(outcome.status).toBe("budget_exhausted");
     expect(claude.parse).toHaveBeenCalledTimes(calls);
     expect(spent("org-a")).toBeLessThanOrEqual(usd(0.1));
@@ -454,28 +455,28 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
 
   it("starts a fresh allowance at midnight UTC, not before", async () => {
     vi.setSystemTime(new Date("2026-12-05T23:59:59.000Z"));
-    while ((await structureIdea(typed, actorA)).status === "structured");
-    expect((await structureIdea(typed, actorA)).status).toBe("budget_exhausted");
+    while ((await structureIdea(typed, actorA, new Date())).status === "structured");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("budget_exhausted");
 
     vi.setSystemTime(new Date("2026-12-05T23:59:59.999Z"));
-    expect((await structureIdea(typed, actorA)).status).toBe("budget_exhausted");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("budget_exhausted");
 
     vi.setSystemTime(new Date("2026-12-06T00:00:00.000Z"));
-    expect((await structureIdea(typed, actorA)).status).toBe("structured");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("structured");
     expect((await llmBudgetFor("org-a")).day).toBe("2026-12-06");
     expect(utcDay(new Date("2026-12-06T00:30:00+01:00")).toISOString()).toBe("2026-12-05T00:00:00.000Z");
   });
 
   it("fails closed with no allowance or no price set: no call, no charge", async () => {
     store.settings = null;
-    expect((await structureIdea(typed, actorA)).status).toBe("not_configured");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("not_configured");
 
     store.settings = { freeDailyMicroUsd: null, paidDailyMicroUsd: usd(1) };
-    expect((await structureIdea(typed, actorA)).status).toBe("not_configured");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("not_configured");
 
     store.settings = { freeDailyMicroUsd: usd(0.1), paidDailyMicroUsd: usd(1) };
     store.rates.clear();
-    expect((await structureIdea(typed, actorA)).status).toBe("not_configured");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("not_configured");
 
     expect(claude.parse).not.toHaveBeenCalled();
     expect(usages()).toEqual([]);
@@ -483,36 +484,63 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
 
   it("charges nothing and reserves nothing without an API key, or for an idea already in the headings", async () => {
     vi.stubEnv("ZIKI_CLAUDE_API_KEY", "");
-    expect(await structureIdea(typed, actorA)).toEqual({ status: "skipped", reason: "no_api_key" });
+    expect(await structureIdea(typed, actorA, new Date())).toEqual({ status: "not_configured" });
 
     const written = "## Summary\nExport.\n\n## Problem\nNo export.\n\n## Acceptance Criteria\n- [ ] Works";
     // Already in the headings: saved as sent even on a server with no LLM key.
-    expect(await structureIdea({ title: "Export", description: written }, actorA)).toEqual({ status: "skipped", reason: "already_structured" });
+    expect(await structureIdea({ title: "Export", description: written }, actorA, new Date())).toEqual({ status: "skipped", reason: "already_structured" });
     vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
-    expect(await structureIdea({ title: "Export", description: written }, actorA)).toEqual({ status: "skipped", reason: "already_structured" });
+    expect(await structureIdea({ title: "Export", description: written }, actorA, new Date())).toEqual({ status: "skipped", reason: "already_structured" });
 
     expect(claude.parse).not.toHaveBeenCalled();
     expect(usages()).toEqual([]);
   });
 
-  it("gives the reservation back when the call fails before answering", async () => {
+  it("makes no call for a request asked more than 12 hours ago, and writes nothing up", async () => {
+    const outcome = await structureIdea(typed, actorA, new Date(NOW.getTime() - 13 * 60 * 60 * 1000));
+    expect(outcome).toMatchObject({ status: "failed", usage: null, usageId: null });
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(usages()).toEqual([]);
+  });
+
+  it("tries a failed call once, never again, and gives the reservation back (#ai)", async () => {
     claude.parse.mockRejectedValueOnce(new Error("network down"));
-    const outcome = await structureIdea(typed, actorA);
+    const outcome = await structureIdea(typed, actorA, new Date());
     expect(outcome).toMatchObject({ status: "failed", usage: null });
+    expect(claude.parse).toHaveBeenCalledTimes(1);
     expect(usages()[0]).toMatchObject({ status: "released", costMicroUsd: 0 });
     expect((await llmBudgetFor("org-a")).usedMicroUsd).toBe(0);
   });
 
   it("charges a call that answered but declined, or ran out of tokens, for what it used", async () => {
     claude.parse.mockResolvedValueOnce({ stop_reason: "refusal", parsed_output: null, usage: USAGE });
-    expect(await structureIdea(typed, actorA)).toMatchObject({ status: "failed", usage: { costMicroUsd: USAGE_COST } });
+    expect(await structureIdea(typed, actorA, new Date())).toMatchObject({ status: "failed", usage: { costMicroUsd: USAGE_COST } });
     claude.parse.mockResolvedValueOnce({ stop_reason: "max_tokens", parsed_output: null, usage: { input_tokens: 1000, output_tokens: 2000 } });
-    expect(await structureIdea(typed, actorA)).toMatchObject({ status: "failed" });
+    expect(await structureIdea(typed, actorA, new Date())).toMatchObject({ status: "failed" });
     expect(spent("org-a")).toBe(USAGE_COST + 1000 * 3 + 2000 * 15);
   });
 
+  it("charges nothing and calls nothing for a request with no organisation, or dated in the future (#ai)", async () => {
+    expect(await structureIdea(typed, { organisationId: "", userId: "ada" }, new Date())).toMatchObject({ status: "not_configured" });
+    expect(await structureIdea(typed, actorA, new Date(NOW.getTime() + 60 * 60 * 1000))).toMatchObject({ status: "failed", usageId: null });
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(usages()).toEqual([]);
+  });
+
+  it("logs where each call was made and for whom, never the key, prompt or answer (#ai)", () => {
+    const line = JSON.parse(aiLogLine({
+      request: { actor: actorA, purpose: "idea_structuring", where: "idea-structuring", requestedAt: NOW, model: ZIKI_LLM_MODEL, worstCase: { inputTokens: 10, outputTokens: 10 } },
+      provider: "claude", now: NOW, status: "ok", usageId: "u1", tokens: { inputTokens: 1000, outputTokens: 500 }, costMicroUsd: USAGE_COST,
+    }));
+    expect(line).toMatchObject({ status: "ok", purpose: "idea_structuring", where: "idea-structuring", organisationId: "org-a", userId: "ada", usageId: "u1", costMicroUsd: USAGE_COST });
+    expect(JSON.stringify(line)).not.toContain("sk-ant");
+    expect(Object.keys(line)).not.toEqual(expect.arrayContaining(["prompt"]));
+    expect(aiUsageLogPath({ AI_USAGE_LOG: "/data/ai.log" })).toBe("/data/ai.log");
+    expect(aiUsageLogPath({ VITEST: "true" })).toBeNull();
+  });
+
   it("settles a reservation once: settling or releasing again changes nothing", async () => {
-    const reserved = await reserveLlmBudget({ actor: actorA, purpose: "test", model: STRUCTURING_MODEL, worstCase: { inputTokens: 100, outputTokens: 100 } });
+    const reserved = await reserveLlmBudget({ actor: actorA, purpose: "test", model: ZIKI_LLM_MODEL, worstCase: { inputTokens: 100, outputTokens: 100 } });
     if (!reserved.ok) throw new Error("expected a reservation");
     expect(await settleLlmUsage(reserved.reservation.id, { inputTokens: 10, outputTokens: 10 })).toBe(180);
     expect(await settleLlmUsage(reserved.reservation.id, { inputTokens: 100_000, outputTokens: 100_000 })).toBe(180);
@@ -549,7 +577,7 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
 describe("structuring an idea as it is submitted (#idea-intake)", () => {
   it("writes what the person typed up as a titled idea with the standard headings, keeping their words", async () => {
     const words = "would be nice to get my activity out as csv";
-    const result = await structureIdea({ title: words, description: words }, actorA);
+    const result = await structureIdea({ title: words, description: words }, actorA, new Date());
     if (result.status !== "structured") throw new Error(`expected a write-up, got ${result.status}`);
     expect(result.idea.title).toBe("Export activity as CSV");
     expect(result.idea.description).toContain("## Summary");
@@ -558,26 +586,26 @@ describe("structuring an idea as it is submitted (#idea-intake)", () => {
   });
 
   it("structures a short idea too", async () => {
-    const result = await structureIdea({ title: "random idea for testing", description: "random idea for testing" }, actorA);
+    const result = await structureIdea({ title: "random idea for testing", description: "random idea for testing" }, actorA, new Date());
     expect(result.status === "structured" && result.idea.title).toBe("Export activity as CSV");
   });
 
   it("leaves an idea already in the standard headings as it is, without calling Claude", async () => {
     const written = "## Summary\nExport.\n\n## Problem\nNo export.\n\n## Acceptance Criteria\n- [ ] Works";
-    expect((await structureIdea({ title: "Export", description: written }, actorA)).status).toBe("skipped");
+    expect((await structureIdea({ title: "Export", description: written }, actorA, new Date())).status).toBe("skipped");
     expect(claude.parse).not.toHaveBeenCalled();
   });
 
   it("writes nothing up when there is no key, the call fails, or Claude declines", async () => {
     vi.stubEnv("ZIKI_CLAUDE_API_KEY", "");
-    expect((await structureIdea(typed, actorA)).status).toBe("skipped");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("not_configured");
 
     vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
     claude.parse.mockRejectedValueOnce(new Error("network down"));
-    expect((await structureIdea(typed, actorA)).status).toBe("failed");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("failed");
 
     claude.parse.mockResolvedValueOnce({ stop_reason: "refusal", parsed_output: null, usage: USAGE });
-    expect((await structureIdea(typed, actorA)).status).toBe("failed");
+    expect((await structureIdea(typed, actorA, new Date())).status).toBe("failed");
   });
 });
 
@@ -619,7 +647,7 @@ describe("POST /api/v1/issues/llm-structured", () => {
       structured: true,
       skipped: null,
       charged: true,
-      usage: { model: STRUCTURING_MODEL, inputTokens: 1000, outputTokens: 500, costUsd: USAGE_COST / 1_000_000 },
+      usage: { model: ZIKI_LLM_MODEL, inputTokens: 1000, outputTokens: 500, costUsd: USAGE_COST / 1_000_000 },
       budget: { day: "2026-12-05", plan: "free", allowanceUsd: 0.1, usedUsd: USAGE_COST / 1_000_000, remainingUsd: (usd(0.1) - USAGE_COST) / 1_000_000 },
     });
     // Charged to the agent and its organisation, and the call names the ticket it wrote.
@@ -627,7 +655,7 @@ describe("POST /api/v1/issues/llm-structured", () => {
   });
 
   it("refuses with 402 llm_budget_exhausted when the allowance is used up, creating nothing and calling nothing", async () => {
-    while ((await structureIdea(typed, actorA)).status === "structured");
+    while ((await structureIdea(typed, actorA, new Date())).status === "structured");
     const calls = claude.parse.mock.calls.length;
 
     const response = await postLlm(ticketBody());
@@ -655,7 +683,7 @@ describe("POST /api/v1/issues/llm-structured", () => {
 
   it("replays even when the allowance has since run out: a replay is never charged or refused", async () => {
     await postLlm(ticketBody());
-    while ((await structureIdea(typed, actorA)).status === "structured");
+    while ((await structureIdea(typed, actorA, new Date())).status === "structured");
     const calls = claude.parse.mock.calls.length;
     const again = await postLlm(ticketBody());
     expect(again.status).toBe(200);
@@ -790,9 +818,9 @@ describe("only super admins set prices and allowances", () => {
   it("refuses anyone who isn't a super admin, changing nothing", async () => {
     superAdmin.require.mockRejectedValue(new Error("NEXT_REDIRECT"));
     await expect(saveLlmAllowancesAction({}, form({ freeDailyUsd: "1000", paidDailyUsd: "1000" }))).rejects.toThrow();
-    await expect(saveLlmRateAction({}, form({ model: STRUCTURING_MODEL, inputUsdPerMillion: "0", outputUsdPerMillion: "0" }))).rejects.toThrow();
+    await expect(saveLlmRateAction({}, form({ model: ZIKI_LLM_MODEL, inputUsdPerMillion: "0", outputUsdPerMillion: "0" }))).rejects.toThrow();
     expect(store.settings).toEqual({ freeDailyMicroUsd: usd(0.1), paidDailyMicroUsd: usd(1) });
-    expect(store.rates.get(STRUCTURING_MODEL)?.inputUsdPerMillion.toString()).toBe("3");
+    expect(store.rates.get(ZIKI_LLM_MODEL)?.inputUsdPerMillion.toString()).toBe("3");
     expect(store.changes).toEqual([]);
   });
 
@@ -803,11 +831,11 @@ describe("only super admins set prices and allowances", () => {
     store.changes = [];
     expect(await saveLlmAllowancesAction({}, form({ freeDailyUsd: "0.25", paidDailyUsd: "$2" }))).toEqual({ message: "Allowances saved." });
     expect(store.settings).toMatchObject({ freeDailyMicroUsd: 250_000, paidDailyMicroUsd: 2_000_000 });
-    expect(await saveLlmRateAction({}, form({ model: STRUCTURING_MODEL, inputUsdPerMillion: "2.5", outputUsdPerMillion: "12" }))).toEqual({ message: "Price saved." });
-    expect(store.rates.get(STRUCTURING_MODEL)?.outputUsdPerMillion.toString()).toBe("12");
+    expect(await saveLlmRateAction({}, form({ model: ZIKI_LLM_MODEL, inputUsdPerMillion: "2.5", outputUsdPerMillion: "12" }))).toEqual({ message: "Price saved." });
+    expect(store.rates.get(ZIKI_LLM_MODEL)?.outputUsdPerMillion.toString()).toBe("12");
     expect(store.changes).toEqual([
       expect.objectContaining({ changedById: "root", subject: "allowances", after: { freeDailyMicroUsd: 250_000, paidDailyMicroUsd: 2_000_000 } }),
-      expect.objectContaining({ changedById: "root", subject: `rate:${STRUCTURING_MODEL}`, after: { inputUsdPerMillion: "2.5", outputUsdPerMillion: "12" } }),
+      expect.objectContaining({ changedById: "root", subject: `rate:${ZIKI_LLM_MODEL}`, after: { inputUsdPerMillion: "2.5", outputUsdPerMillion: "12" } }),
     ]);
   });
 
@@ -818,7 +846,7 @@ describe("only super admins set prices and allowances", () => {
     }
     for (const bad of ["-3", "x", "10001", "1.23456"]) {
       expect(parseRate(bad)).toBeNull();
-      expect(await saveLlmRateAction({}, form({ model: STRUCTURING_MODEL, inputUsdPerMillion: bad, outputUsdPerMillion: "1" }))).toHaveProperty("error");
+      expect(await saveLlmRateAction({}, form({ model: ZIKI_LLM_MODEL, inputUsdPerMillion: bad, outputUsdPerMillion: "1" }))).toHaveProperty("error");
     }
     expect(await saveLlmRateAction({}, form({ model: "bad model; drop", inputUsdPerMillion: "1", outputUsdPerMillion: "1" }))).toHaveProperty("error");
     expect(store.changes).toEqual([]);
@@ -844,7 +872,7 @@ describe("the Marketing box's request split (#marketing-request-split)", () => {
 
   it("charges the split to the organisation's allowance, as every LLM call is", async () => {
     claude.parse.mockResolvedValueOnce({ stop_reason: "end_turn", parsed_output: split, usage: USAGE });
-    const outcome = await splitMarketingRequest([{ role: "user", content: "Add a page with our address" }], context, actorA);
+    const outcome = await splitMarketingRequest([{ role: "user", content: "Add a page with our address" }], context, actorA, { where: "test", requestedAt: new Date() });
     expect(outcome.status).toBe("planned");
     expect(usages()).toEqual([expect.objectContaining({ organisationId: "org-a", userId: "ada", purpose: SPLIT_PURPOSE, status: "settled", costMicroUsd: USAGE_COST })]);
     expect((await llmBudgetFor("org-a")).remainingMicroUsd).toBe(usd(0.1) - USAGE_COST);
@@ -852,11 +880,11 @@ describe("the Marketing box's request split (#marketing-request-split)", () => {
 
   it("makes nothing and asks no model once the day's allowance is used up, and the page says so before anyone types", async () => {
     usages().push({
-      id: "spent", organisationId: "org-a", day: new Date(Date.UTC(2026, 11, 5)), purpose: "idea_structuring", model: STRUCTURING_MODEL, userId: "ada", agentId: null,
+      id: "spent", organisationId: "org-a", day: new Date(Date.UTC(2026, 11, 5)), purpose: "idea_structuring", model: ZIKI_LLM_MODEL, userId: "ada", agentId: null,
       bugId: null, status: "settled", reservedMicroUsd: usd(0.1), inputTokens: 0, outputTokens: 0, costMicroUsd: usd(0.099),
       inputUsdPerMillion: new Prisma.Decimal(3), outputUsdPerMillion: new Prisma.Decimal(15), createdAt: NOW, settledAt: NOW,
     });
-    const outcome = await splitMarketingRequest([{ role: "user", content: "Add a page with our address" }], context, actorA);
+    const outcome = await splitMarketingRequest([{ role: "user", content: "Add a page with our address" }], context, actorA, { where: "test", requestedAt: new Date() });
     expect(outcome.status).toBe("budget_exhausted");
     expect(claude.parse).not.toHaveBeenCalled();
     await expect(marketingQuotaLow("org-a")).resolves.toEqual({ low: true, plan: "free" });

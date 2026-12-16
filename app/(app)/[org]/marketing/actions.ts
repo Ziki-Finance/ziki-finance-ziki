@@ -93,6 +93,7 @@ export async function sendMarketingRequestAction(
   /** Sent from one asset's page: the request's tasks all go on that asset, or into it when it is a folder. */
   assetId: unknown = null,
 ): Promise<MarketingRequestAnswer> {
+  const requestedAt = new Date();
   const [org, projectSlug] = slug.split("/");
   const context = await requireProject(org, projectSlug);
 
@@ -124,6 +125,7 @@ export async function sendMarketingRequestAction(
     turns.map((turn) => ({ role: turn.role, content: turn.text })),
     split,
     { organisationId: context.organisationId, userId: context.user.id },
+    { where: "marketing.request-split", requestedAt },
   );
   if (outcome.status === "budget_exhausted") {
     return { ok: false, error: llmBudgetExhaustedMessage(), quota: { upgradeHref: planHref(org) } };
@@ -159,6 +161,7 @@ export type AssetAsTaskResult = { ok: false; error: string; quota?: { upgradeHre
  * holds sub-assets.
  */
 export async function processAssetAsTaskAction(slug: ProjectRef, assetId: string): Promise<AssetAsTaskResult> {
+  const requestedAt = new Date();
   const [org, projectSlug] = slug.split("/");
   const context = await requireProject(org, projectSlug);
   const project = await prisma.project.findUnique({ where: { id: context.project.id }, select: { name: true, siteUrl: true, marketingUrl: true } });
@@ -197,7 +200,12 @@ export async function processAssetAsTaskAction(slug: ProjectRef, assetId: string
     work ? `The work already on it:\n${work}` : "",
   ].filter(Boolean).join("\n");
 
-  const outcome = await splitMarketingRequest([{ role: "user", content: request }], split, { organisationId: context.organisationId, userId: context.user.id });
+  const outcome = await splitMarketingRequest(
+    [{ role: "user", content: request }],
+    split,
+    { organisationId: context.organisationId, userId: context.user.id },
+    { where: "marketing.asset-as-task", requestedAt },
+  );
   if (outcome.status === "budget_exhausted") return { ok: false, error: llmBudgetExhaustedMessage(), quota: { upgradeHref: planHref(org) } };
   if (outcome.status === "unavailable") return { ok: false, error: "Ziki's LLM isn't available on this server right now, so nothing changed." };
   if (outcome.status === "failed") return { ok: false, error: "Ziki's LLM couldn't work out where this task goes. Try again." };

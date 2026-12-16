@@ -149,7 +149,7 @@ type PublicIdeaDependencies = {
   consume?: (items: RateLimitItem[]) => Promise<{ allowed: boolean; retryAfterMs: number }>;
   emit?: typeof publish;
   /** #jev-review: judges the new ticket once it is saved (lib/ticket-review.ts). */
-  review?: (ideaId: string, actor: LlmActor) => Promise<unknown>;
+  review?: (ideaId: string, actor: LlmActor, requestedAt: Date) => Promise<unknown>;
 };
 
 function publicIdeaDescription(input: Pick<PublicIdeaInput, "description" | "stepsToReproduce" | "expectedBehavior" | "actualBehavior">): string {
@@ -231,6 +231,8 @@ export async function createPublicIdea(
   headers: HeadersLike,
   dependencies: PublicIdeaDependencies = {},
 ): Promise<PublicIdeaResult> {
+  // When the report was filed: Jev's call is dated from it (#ai).
+  const requestedAt = new Date();
   const parsed = publicIdeaSchema.safeParse(rawInput);
   if (!parsed.success) {
     return {
@@ -389,7 +391,7 @@ export async function createPublicIdea(
       return created;
     });
     // #jev-review: Jev judges it now (spam and abuse are held for escalated review). Never fails the filing.
-    await (dependencies.review ?? reviewNewTicket)(idea.id, { organisationId: project.organisationId, userId: dependencies.submittedById ?? null });
+    await (dependencies.review ?? reviewNewTicket)(idea.id, { organisationId: project.organisationId, userId: dependencies.submittedById ?? null }, requestedAt);
     return { status: 201, ideaId: idea.id, ideaNumber: idea.number, trackingPath, replayed: false };
   } catch (error) {
     if (error instanceof CallFileError) return { status: 413, error: "too_large", message: "This project can't take more files at the moment. Send your report without the screenshot." };

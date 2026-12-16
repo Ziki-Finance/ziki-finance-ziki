@@ -83,6 +83,7 @@ A change that brings back an old shape is wrong even if it passes the tests.
 - **Removing an agent:** from one project, the organisation, or with its owner, all in `lib/agents/agent-removal.ts` (#agent-removal); a removed project is refused in `issueProject` and the work feed.
 - **Alerts:** `lib/agents/work-alerts.ts` (with its sweep); work caps and pace in `lib/agents/work-mode.ts` and `lib/agents/work-pace.ts`; posting blocks in `lib/agents/posting-block.ts`.
 - **What needs a person:** Jev alone decides which new tickets people must approve, and why (`jevResult.category`, `lib/review-category.ts`, #1708): `lib/jev.ts` asks, `lib/ticket-review.ts` records it. There is no other approval gate; agents never flag tickets for approval.
+- **AI:** `lib/ai.ts` is the only way to call a model; [`docs/ai.md`](./docs/ai.md) has the rules (charged to an organisation, dated within 12 hours, one try, logged, never scheduled).
 - **One way to do each thing.** When the model changes, remove the old route, field or value outright. Don't keep aliases, deprecated fields or retired-route shims for old clients.
 
 ## Testing (only when asked)

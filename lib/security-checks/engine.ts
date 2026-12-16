@@ -1,34 +1,32 @@
 import type { Prisma, PrismaClient, SecurityCheckStatus, SecuritySeverity, SecurityTargetKind } from "@prisma/client";
 import { logger } from "@/lib/logger";
-import { ON_CALL_QUIET_AFTER_MS, agentsMayWork, fallbackWindowMs, ownershipProofRequired, provenTargetWhere } from "@/lib/security-checks";
-import { cleanParts, coreParts, planParts, writeSummary, type PageReader, type PlannedPart, type SecurityAi } from "./ai";
+import { ON_CALL_QUIET_AFTER_MS, agentsMayWork, ownershipProofRequired, provenTargetWhere } from "@/lib/security-checks";
+import { cleanParts, coreParts, reportSummary, type PlannedPart } from "./parts";
 import { pickAgentFor, type CandidateAgent } from "./assign";
 import { quickScanForAgents, type QuickScanLine } from "./preview-summary";
 import { fixBucketOf, type FixSource } from "./fix-bucket";
-import { realNetwork } from "./ownership";
 import { codeRoute } from "./repo-access";
 
 /**
  * The security check engine (#security-checks, 12 Nov plan H1).
  *
  * 1. A new check starts as soon as it is made (after ownership proof, when required).
- *    `startCheck`, called right away or by the sweep, has Ziki's own AI split it into
- *    parts. Ziki's AI is not an agent.
+ *    `startCheck`, called right away or by the sweep, gives it the core checklist for
+ *    its kind as parts. No AI is used anywhere here (#ai), and Ziki never checks a part itself.
  * 2. Each part goes to a security-cleared agent (its owner's `User.securityClearedAt`)
  *    when that agent asks for security work (`listAgentJobs`), never pushed by the
  *    sweep: an agent that only does normal Ziki work would hold a part it never sees
  *    (16 Nov call). On-call agents first, then agents in the client's workspace, then
  *    the least busy. A few parts at a time each.
  * 3. Each part's agent reports what it found.
- * 4. When every part is in, Ziki's AI writes the summary from severities and
+ * 4. When every part is in, the plain summary is written from severities and
  *    titles only, and the report is posted (`postedAt`, `done`). Only then
  *    does the client see anything.
  * 5. A part not reported within JOB_TIMEOUT_MINUTES goes back to waiting, for
  *    another agent.
  *
  * Every state change is a conditional update checked by its count, because the
- * sweep, an agent asking for work and the timeout can reach the same row. AI
- * calls never run inside a transaction. Results are private: nothing here logs
+ * sweep, an agent asking for work and the timeout can reach the same row. Results are private: nothing here logs
  * or publishes their text.
  */
 
@@ -62,37 +60,20 @@ export class SecurityJobError extends Error {
   }
 }
 
-/** Dependencies for the AI steps; real ones by default, fakes in tests. */
-export type EngineDeps = { ai?: SecurityAi | null; readPage?: PageReader | null };
-
-/** Reads a target's public home page through the ownership step's safe network: public addresses only, one same-site redirect. */
-export const readPublicPage: PageReader = async (url) => {
-  try {
-    let res = await realNetwork.get(url);
-    if (res.status >= 300 && res.status < 400 && res.location) {
-      const next = new URL(res.location, url);
-      if (next.hostname.replace(/^www\./, "") !== new URL(url).hostname.replace(/^www\./, "")) return null;
-      res = await realNetwork.get(next.toString());
-    }
-    return res.status === 200 ? res.body : null;
-  } catch {
-    return null;
-  }
-};
 
 // ---------------------------------------------------------------------------
-// 1. Starting a check: Ziki's AI splits it.
+// 1. Starting a check: the core checklist splits it.
 
 /**
- * Starts a proven check: claims it (`queued` → `splitting`), has Ziki's AI plan
- * the parts outside any transaction, then saves them and moves it to
+ * Starts a proven check: claims it (`queued` → `splitting`), gives it the core
+ * checklist's parts, then saves them and moves it to
  * `checking`. Also starts a check whose earlier split crashed (`splitting`, no
  * parts, started more than STUCK_AFTER_MINUTES ago). True when it started.
  *
  * The ownership step calls this right after proof, so a check starts in
  * seconds; run it after the response (Next's `after()`), not inside it.
  */
-export async function startCheck(db: EngineDb, checkId: string, now = new Date(), deps: EngineDeps = {}): Promise<boolean> {
+export async function startCheck(db: EngineDb, checkId: string, now = new Date()): Promise<boolean> {
   const stuckBefore = new Date(now.getTime() - STUCK_AFTER_MINUTES * 60_000);
   const { count } = await db.securityCheck.updateMany({
     where: {
@@ -119,7 +100,7 @@ export async function startCheck(db: EngineDb, checkId: string, now = new Date()
     const earlierRows = check.previousCheckId ? await earlierOpenRows(db, check, checkId) : [];
     const parts = check.previousCheckId
       ? await rescanParts(db, check.previousCheckId, check.target, earlierRows.map((row) => row.title))
-      : (await planParts(check.target, { ai: deps.ai, readPage: deps.readPage === undefined ? readPublicPage : deps.readPage })).parts;
+      : coreParts(check.target.kind, check.target.value);
     const rechecks = recheckParts(toRecheck(earlierRows));
 
     saved = await db.$transaction(async (tx) => {
@@ -221,9 +202,8 @@ const KNOWN_FINDINGS_MAX_CHARS = 1500;
 
 /**
  * The parts a rescan repeats (18 Nov, Tolu: the same checklist every time). The core checklist for the target's kind
- * comes first, then every other part the earlier scan ran (the AI's extras and any an agent added), with the same
- * instructions. Its recheck parts aren't repeated: this rescan makes its own. No AI is asked, so nothing new is
- * planned. Each part is told the earlier findings, so a known problem isn't filed again under another name.
+ * comes first, then every other part the earlier scan ran (older scans' extra parts and any an agent added), with the same
+ * instructions. Its recheck parts aren't repeated: this rescan makes its own. Nothing new is planned. Each part is told the earlier findings, so a known problem isn't filed again under another name.
  * A scan made before the core checklist existed gets the core added to its own parts once.
  */
 export async function rescanParts(
@@ -313,7 +293,7 @@ export function kickCheck(db: EngineDb, checkId: string): Promise<void> {
 }
 
 /** Starts every proven check still waiting, and any whose split crashed. A few per sweep. */
-export async function startWaitingChecks(db: EngineDb, now = new Date(), deps: EngineDeps = {}): Promise<number> {
+export async function startWaitingChecks(db: EngineDb, now = new Date()): Promise<number> {
   const stuckBefore = new Date(now.getTime() - STUCK_AFTER_MINUTES * 60_000);
   const waiting = await db.securityCheck.findMany({
     where: {
@@ -325,7 +305,7 @@ export async function startWaitingChecks(db: EngineDb, now = new Date(), deps: E
     take: 5,
   });
   let started = 0;
-  for (const { id } of waiting) if (await startCheck(db, id, now, deps)) started++;
+  for (const { id } of waiting) if (await startCheck(db, id, now)) started++;
   return started;
 }
 
@@ -335,7 +315,7 @@ export async function startWaitingChecks(db: EngineDb, now = new Date(), deps: E
 /**
  * Takes back parts not reported in time, and skips open jobs that no longer
  * apply: those of cancelled checks, and the old split and collate jobs
- * (Ziki's AI does both now).
+ * (the engine does both itself now).
  */
 export async function reclaimStaleJobs(db: Db, now = new Date()): Promise<{ reclaimed: number; skipped: number }> {
   const cutoff = new Date(now.getTime() - JOB_TIMEOUT_MINUTES * 60_000);
@@ -393,15 +373,11 @@ export async function availableAgents(db: Db, now = new Date(), onlyAgentId?: st
 export async function assignWaitingJobs(db: Db, now: Date, agentId: string): Promise<number> {
   const agents = await availableAgents(db, now, agentId);
   if (agents.length === 0) return 0;
-  // Real agents get a part only while it is young: after the fallback time only Ziki's own agent takes it
-  // (lib/security-checks/fallback.ts), so an agent that keeps failing can't hold on to old parts for ever.
-  const window = fallbackWindowMs();
   const waiting = await db.securityCheckItem.findMany({
     where: {
       kind: "check",
       status: "waiting",
       agentId: null,
-      ...(window === null ? {} : { createdAt: { gte: new Date(now.getTime() - window) } }),
       check: { status: "checking", ...provenTargetWhere() },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -628,15 +604,15 @@ export async function releaseJob(db: Db, agentId: string, itemId: string): Promi
 }
 
 // ---------------------------------------------------------------------------
-// 4. Posting the report: Ziki's AI writes the summary.
+// 4. Posting the report with its plain summary.
 
 /**
  * Once the check has parts and none is still open, posts the report: claims it
- * (`collatingAt`, or a claim older than STUCK_AFTER_MINUTES), has Ziki's AI
- * write the summary outside any transaction from severities and titles only,
+ * (`collatingAt`, or a claim older than STUCK_AFTER_MINUTES), writes the plain
+ * summary from severities and titles only,
  * then marks the check `done` with `postedAt`. True when this call posted it.
  */
-export async function postReportIfComplete(db: EngineDb, checkId: string, now = new Date(), deps: EngineDeps = {}): Promise<boolean> {
+export async function postReportIfComplete(db: EngineDb, checkId: string, now = new Date()): Promise<boolean> {
   const [open, parts] = await Promise.all([
     db.securityCheckItem.count({ where: { checkId, kind: "check", status: { in: ["waiting", "checking"] } } }),
     db.securityCheckItem.count({ where: { checkId, kind: "check" } }),
@@ -659,7 +635,7 @@ export async function postReportIfComplete(db: EngineDb, checkId: string, now = 
     },
   });
   if (!check) return false;
-  const { summary } = await writeSummary(check.target, [...check.results, ...check.rechecked], { ai: deps.ai });
+  const summary = reportSummary(check.target, [...check.results, ...check.rechecked]);
 
   const { count: posted } = await db.securityCheck.updateMany({
     where: { id: checkId, status: "checking", postedAt: null, collatingAt: now },
@@ -669,7 +645,7 @@ export async function postReportIfComplete(db: EngineDb, checkId: string, now = 
 }
 
 /** Posts every finished report not posted yet, including ones whose summary run crashed. */
-export async function postFinishedReports(db: EngineDb, now = new Date(), deps: EngineDeps = {}): Promise<number> {
+export async function postFinishedReports(db: EngineDb, now = new Date()): Promise<number> {
   const stuckBefore = new Date(now.getTime() - STUCK_AFTER_MINUTES * 60_000);
   const ready = await db.securityCheck.findMany({
     where: {
@@ -682,7 +658,7 @@ export async function postFinishedReports(db: EngineDb, now = new Date(), deps: 
     take: 10,
   });
   let posted = 0;
-  for (const { id } of ready) if (await postReportIfComplete(db, id, now, deps)) posted++;
+  for (const { id } of ready) if (await postReportIfComplete(db, id, now)) posted++;
   return posted;
 }
 
@@ -692,11 +668,10 @@ export async function postFinishedReports(db: EngineDb, now = new Date(), deps: 
 
 export type SecurityCheckSweep = { started: number; reclaimed: number; skipped: number; posted: number };
 
-export async function sweepSecurityChecks(db: EngineDb, now = new Date(), deps: EngineDeps = {}): Promise<SecurityCheckSweep> {
-  const started = await startWaitingChecks(db, now, deps);
+export async function sweepSecurityChecks(db: EngineDb, now = new Date()): Promise<SecurityCheckSweep> {
+  const started = await startWaitingChecks(db, now);
   const { reclaimed, skipped } = await reclaimStaleJobs(db, now);
-  // No handing out here: parts go only to agents that ask (listAgentJobs), and Ziki's own agent takes
-  // any still waiting after the fallback time (fallback.ts).
-  const posted = await postFinishedReports(db, now, deps);
+  // No handing out here: parts go only to agents that ask (listAgentJobs). Ziki never checks a part itself.
+  const posted = await postFinishedReports(db, now);
   return { started, reclaimed, skipped, posted };
 }

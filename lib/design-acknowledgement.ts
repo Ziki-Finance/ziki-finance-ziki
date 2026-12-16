@@ -1,19 +1,22 @@
 import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { askZikiLlm } from "@/lib/ziki-llm";
+import { askClaude } from "@/lib/ai";
 import { designArrows, type DesignArrow } from "@/lib/plan-design";
 
-/** Run after the response. A conditional update and unique parent prevent duplicate replies. */
+/**
+ * Run after the response. A conditional update and unique parent prevent duplicate replies. The feedback's own time is
+ * when the reviewer asked.
+ */
 export async function replyToDesign(id: string) {
   const where = { id, replyPending: true, agentId: null, zikiReplyToId: null };
   try {
     const comment = await prisma.ticketPlanSuggestion.findFirst({ where, select: {
-      designId: true, planId: true, authorId: true, body: true, arrows: true,
+      designId: true, planId: true, authorId: true, body: true, arrows: true, createdAt: true,
     } });
     if (!comment?.designId || !comment.authorId) return;
-    const { designId, planId, authorId, body } = comment;
-    const reply = await acknowledgeDesign({ designId, authorId, body, arrows: designArrows.parse(comment.arrows) });
+    const { designId, planId, authorId, body, createdAt } = comment;
+    const reply = await acknowledgeDesign({ designId, authorId, body, arrows: designArrows.parse(comment.arrows), requestedAt: createdAt });
     await prisma.$transaction(async tx => {
       const saved = await tx.ticketPlanSuggestion.updateMany({ where, data: { replyPending: false } });
       if (saved.count === 1 && reply) await tx.ticketPlanSuggestion.create({
@@ -26,7 +29,7 @@ export async function replyToDesign(id: string) {
 }
 
 export async function acknowledgeDesign(input: {
-  designId: string; authorId?: string | null; body: string; arrows: DesignArrow[];
+  designId: string; authorId?: string | null; body: string; arrows: DesignArrow[]; requestedAt: Date;
 }) {
   const question = /[?？؟]/;
   const fallback = input.body.length <= 160 && !question.test(input.body)
@@ -55,8 +58,9 @@ export async function acknowledgeDesign(input: {
       }),
     ]);
     const media = attachment.contentType;
-    const result = await askZikiLlm({
-      actor: { organisationId, userId: input.authorId }, purpose: "design_feedback", label: "design-feedback",
+    const result = await askClaude({
+      actor: { organisationId, userId: input.authorId }, purpose: "design_feedback", where: "ticket-plan.design-feedback", requestedAt: input.requestedAt,
+    }, {
       system: [
         "You are Ziki. Acknowledge the reviewer in their language, briefly restate the intended change and stop. Never ask for confirmation. Example: Got it. Remove the marked banner.",
         "Default to clear. Use the full context. Keep reply declarative. Do not invent options or ask about wording, placement, styling or implementation choices. For 'Keep the project name visible' reply 'Got it. Keep the project name visible.'",
@@ -85,7 +89,7 @@ export async function acknowledgeDesign(input: {
       const followUp = ask && clarification.trim().match(/^[^?？؟]+[?？؟]/u)?.[0];
       return (followUp ? statement + " " + followUp : statement).slice(0, 650);
     }
-    if (result.status === "failed") return null;
+    if (result.status === "failed" || result.status === "stale") return null;
   } catch {
     return null;
   }

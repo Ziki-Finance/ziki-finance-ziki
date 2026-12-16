@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/security-checks/ownership", () => ({ realNetwork: { get: vi.fn() } }));
 
 import { pickAgentFor } from "@/lib/security-checks/assign";
-import { MAX_EXTRA_PARTS, coreParts, defaultSummary, planParts, writeSummary, type SecurityAi } from "@/lib/security-checks/ai";
+import { coreParts, reportSummary } from "@/lib/security-checks/parts";
 import {
   JOB_TIMEOUT_MINUTES,
   SecurityJobError,
@@ -36,19 +36,6 @@ const asDb = (db: FakeDb) => db as never;
 
 const now = new Date("2026-11-12T10:00:00Z");
 const verified = { verifiedAt: new Date("2026-11-12T09:00:00Z") };
-
-/** A fake Ziki AI that records what it was given and answers with `answer`. */
-function fakeAi(answer: unknown) {
-  const calls: { system: string; user: string }[] = [];
-  const ai: SecurityAi = {
-    async parse({ system, user }) {
-      calls.push({ system, user });
-      if (answer instanceof Error) throw answer;
-      return answer as never;
-    },
-  };
-  return { ai, calls };
-}
 
 function heldItem(overrides: Record<string, unknown> = {}) {
   return { id: "item1", kind: "check", status: "checking", agentId: "agentA", checkId: "check1", check: { status: "checking", target: verified }, ...overrides };
@@ -96,7 +83,7 @@ describe("who gets a part (#security-checks)", () => {
     db.securityCheckResult.findMany.mockResolvedValue([]);
     db.securityCheckResult.updateMany.mockResolvedValue({ count: 0 });
     db.agent.findMany.mockResolvedValue([{ id: "agentA", owner: { onCallAt: now }, activations: [], _count: { securityCheckItems: 0 } }]);
-    const result = await sweepSecurityChecks(asDb(db), now, { ai: null });
+    const result = await sweepSecurityChecks(asDb(db), now);
     expect(result).not.toHaveProperty("assigned");
     expect(db.agent.findMany).not.toHaveBeenCalled();
     for (const [args] of db.securityCheckItem.updateMany.mock.calls) expect(args.data.status).not.toBe("checking");
@@ -116,54 +103,21 @@ describe("who gets a part (#security-checks)", () => {
       data: { status: "checking", agentId: "agentA", assignedAt: now },
     });
   });
-
-  it("gives agents only parts younger than the fallback time, so a failing agent can't keep old parts from Ziki's own agent", async () => {
-    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "key");
-    vi.stubEnv("SECURITY_FALLBACK_AFTER_MINUTES", "5");
-    try {
-      const db = fakeDb();
-      db.agent.findMany.mockResolvedValue([{ id: "agentA", owner: { onCallAt: now }, activations: [], _count: { securityCheckItems: 0 } }]);
-      db.securityCheckItem.findMany.mockResolvedValue([]);
-      await assignWaitingJobs(asDb(db), now, "agentA");
-      const where = db.securityCheckItem.findMany.mock.calls[0][0].where;
-      expect(where.createdAt).toEqual({ gte: new Date(now.getTime() - 5 * 60_000) });
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("gives agents any waiting part when the fallback can't run (no AI key, or turned off)", async () => {
-    for (const env of [{ ZIKI_CLAUDE_API_KEY: "", SECURITY_FALLBACK_AFTER_MINUTES: "5" }, { ZIKI_CLAUDE_API_KEY: "key", SECURITY_FALLBACK_AFTER_MINUTES: "0" }]) {
-      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-      try {
-        const db = fakeDb();
-        db.agent.findMany.mockResolvedValue([{ id: "agentA", owner: { onCallAt: now }, activations: [], _count: { securityCheckItems: 0 } }]);
-        db.securityCheckItem.findMany.mockResolvedValue([]);
-        await assignWaitingJobs(asDb(db), now, "agentA");
-        expect(db.securityCheckItem.findMany.mock.calls[0][0].where).not.toHaveProperty("createdAt");
-      } finally {
-        vi.unstubAllEnvs();
-      }
-    }
-  });
 });
 
-describe("starting a check: Ziki's AI splits it", () => {
-  it("claims the proven check, saves the core checklist then the AI's extras, and moves it to checking (18 Nov)", async () => {
+describe("starting a check: the core checklist splits it", () => {
+  it("claims the proven check, saves the core checklist and moves it to checking (18 Nov)", async () => {
     const db = fakeDb();
     db.securityCheck.updateMany.mockResolvedValue({ count: 1 });
     db.securityCheck.findUnique.mockResolvedValue({ target: { kind: "website", value: "settle.ng" } });
     db.agent.findMany.mockResolvedValue([]);
-    const parts = Array.from({ length: 8 }, (_, i) => ({ title: `Part ${i + 1}`, instructions: "Look at it." }));
-    const { ai } = fakeAi({ parts });
-    expect(await startCheck(asDb(db), "check1", now, { ai, readPage: null })).toBe(true);
+    expect(await startCheck(asDb(db), "check1", now)).toBe(true);
     // Proof is off, so the start asks nothing of the target (with it on, it also asks for verifiedAt).
     expect(db.securityCheck.updateMany.mock.calls[0][0].where).toMatchObject({ id: "check1" });
     expect(db.securityCheck.updateMany.mock.calls[0][0].where).not.toHaveProperty("target");
     const core = coreParts("website", "settle.ng");
     const saved = db.securityCheckItem.createMany.mock.calls[0][0].data;
-    // Every core part first, then the AI's extras, no more than MAX_EXTRA_PARTS of them.
-    expect(saved.map((part: { title: string }) => part.title)).toEqual([...core.map((part) => part.title), ...parts.slice(0, MAX_EXTRA_PARTS).map((part) => part.title)]);
+    expect(saved.map((part: { title: string }) => part.title)).toEqual(core.map((part) => part.title));
     expect(saved[0]).toMatchObject({ checkId: "check1", kind: "check", title: core[0]!.title });
   });
 
@@ -195,9 +149,7 @@ describe("starting a check: Ziki's AI splits it", () => {
       { title: "Status page", instructions: "Look at /status.\n\nAlready found on earlier scans of this site (old list):\n- Stale finding" },
     ]);
     db.securityCheckItem.create.mockResolvedValueOnce({ id: "recheck-admin" }).mockResolvedValueOnce({ id: "recheck-cookies" });
-    const { ai, calls } = fakeAi({ parts: [{ title: "Something new", instructions: "Look elsewhere." }] });
-
-    expect(await startCheck(asDb(db), "rescan1", now, { ai, readPage: null })).toBe(true);
+    expect(await startCheck(asDb(db), "rescan1", now)).toBe(true);
 
     // Only this person's earlier findings on the site that no rescan called fixed, never this check's own.
     const where = db.securityCheckResult.findMany.mock.calls[0][0].where;
@@ -210,12 +162,11 @@ describe("starting a check: Ziki's AI splits it", () => {
     ]);
 
     // The earlier scan's parts are repeated: the core checklist first (today's wording), then its own extras. Its
-    // recheck part isn't repeated, and Ziki's AI isn't asked for anything new.
+    // recheck part isn't repeated.
     expect(db.securityCheckItem.findMany.mock.calls[0][0].where).toEqual({ checkId: "check0", kind: "check" });
     const saved: { title: string; instructions: string }[] = db.securityCheckItem.createMany.mock.calls[0][0].data;
     expect(saved.map((part) => part.title)).toEqual([...coreParts("website", "settle.ng").map((part) => part.title), "Checkout page", "Status page"]);
     expect(saved[0]!.instructions).not.toContain("Older wording");
-    expect(calls).toHaveLength(0);
 
     // Every part is told what was already found, the finding still being fixed included, so none is filed again as new.
     const status = saved.find((part) => part.title === "Status page")!;
@@ -232,9 +183,7 @@ describe("starting a check: Ziki's AI splits it", () => {
     db.securityCheck.updateMany.mockResolvedValue({ count: 1 });
     db.securityCheck.findUnique.mockResolvedValue({ target: { kind: "website", value: "settle.ng" } });
     db.securityCheckItem.createMany.mockRejectedValue(new Error("database hiccup"));
-    const parts = Array.from({ length: 8 }, (_, i) => ({ title: `Part ${i + 1}`, instructions: "Look at it." }));
-
-    await expect(startCheck(asDb(db), "check1", now, { ai: fakeAi({ parts }).ai, readPage: null })).rejects.toThrow("database hiccup");
+    await expect(startCheck(asDb(db), "check1", now)).rejects.toThrow("database hiccup");
 
     // The last update is the give-back: still ours (splitting since this start), no parts saved, back to queued.
     const giveBack = db.securityCheck.updateMany.mock.calls.at(-1)![0];
@@ -247,7 +196,7 @@ describe("starting a check: Ziki's AI splits it", () => {
       vi.stubEnv("SECURITY_OWNERSHIP_PROOF_REQUIRED", required ? "true" : "false");
       const db = fakeDb();
       db.securityCheck.updateMany.mockResolvedValue({ count: 0 });
-      await startCheck(asDb(db), "check1", now, { ai: fakeAi({ parts: [] }).ai, readPage: null });
+      await startCheck(asDb(db), "check1", now);
       expect(db.securityCheck.updateMany.mock.calls[0][0].where.OR[0]).toEqual({ status: { in: statuses } });
       db.securityCheck.findMany.mockResolvedValue([]);
       await startWaitingChecks(asDb(db), now);
@@ -259,32 +208,10 @@ describe("starting a check: Ziki's AI splits it", () => {
   it("does nothing when another run already claimed it, or it isn't proven", async () => {
     const db = fakeDb();
     db.securityCheck.updateMany.mockResolvedValue({ count: 0 });
-    const { ai, calls } = fakeAi({ parts: [] });
-    expect(await startCheck(asDb(db), "check1", now, { ai, readPage: null })).toBe(false);
-    expect(calls).toHaveLength(0);
+    expect(await startCheck(asDb(db), "check1", now)).toBe(false);
+    expect(db.securityCheckItem.createMany).not.toHaveBeenCalled();
   });
 
-  it("runs the core checklist on its own when the AI is off, fails or adds nothing, never back to queued (18 Nov)", async () => {
-    const core = coreParts("website", "settle.ng");
-    expect(await planParts({ kind: "website", value: "settle.ng" }, { ai: fakeAi(new Error("down")).ai, readPage: null })).toEqual({ parts: core, source: "core" });
-    expect(await planParts({ kind: "repo", value: "a/b" }, { ai: null })).toEqual({ parts: coreParts("repo", "a/b"), source: "core" });
-    expect((await planParts({ kind: "server", value: "1.2.3.4" }, { ai: fakeAi({ parts: [] }).ai })).source).toBe("core");
-  });
-
-  it("lets the AI add parts but never replace or repeat a core one (18 Nov)", async () => {
-    const core = coreParts("website", "settle.ng");
-    const { ai, calls } = fakeAi({
-      parts: [
-        { title: "security HEADERS", instructions: "A core part again under other casing." },
-        { title: "Checkout page", instructions: "Look at the checkout page." },
-      ],
-    });
-    const result = await planParts({ kind: "website", value: "settle.ng" }, { ai, readPage: null });
-    expect(result.source).toBe("ai");
-    expect(result.parts.map((part) => part.title)).toEqual([...core.map((part) => part.title), "Checkout page"]);
-    // The AI is shown the core checklist it adds to.
-    expect(calls[0]!.user).toContain(`- ${core[0]!.title}`);
-  });
 });
 
 describe("reporting a part", () => {
@@ -460,11 +387,11 @@ describe("taking parts back", () => {
   });
 });
 
-describe("posting the report: Ziki's AI summary (#security-checks)", () => {
+describe("posting the report with its plain summary (#security-checks)", () => {
   it("waits while any part is open", async () => {
     const db = fakeDb();
     db.securityCheckItem.count.mockResolvedValueOnce(1).mockResolvedValueOnce(3);
-    expect(await postReportIfComplete(asDb(db), "check1", now, { ai: null })).toBe(false);
+    expect(await postReportIfComplete(asDb(db), "check1", now)).toBe(false);
     expect(db.securityCheck.updateMany).not.toHaveBeenCalled();
   });
 
@@ -473,7 +400,7 @@ describe("posting the report: Ziki's AI summary (#security-checks)", () => {
     db.securityCheckItem.count.mockResolvedValueOnce(0).mockResolvedValueOnce(4);
     db.securityCheck.updateMany.mockResolvedValue({ count: 1 });
     db.securityCheck.findUnique.mockResolvedValue({ target: { kind: "website", value: "settle.ng" }, results: [{ severity: "high", title: "Admin page open" }], rechecked: [] });
-    expect(await postReportIfComplete(asDb(db), "check1", now, { ai: null })).toBe(true);
+    expect(await postReportIfComplete(asDb(db), "check1", now)).toBe(true);
     expect(db.securityCheck.updateMany.mock.calls[1][0]).toMatchObject({
       where: { id: "check1", status: "checking", postedAt: null, collatingAt: now },
       data: { status: "done", finishedAt: now, postedAt: now },
@@ -481,18 +408,12 @@ describe("posting the report: Ziki's AI summary (#security-checks)", () => {
     expect(db.securityCheck.updateMany.mock.calls[1][0].data.summary).toContain("1 high");
   });
 
-  it("never gives the summary writer a finding's details or fix", async () => {
-    const { ai, calls } = fakeAi({ summary: "Two problems found; start with the admin page." });
+  it("writes the summary from severities and titles only, never a finding's details or fix", () => {
     const results = [{ severity: "high", title: "Admin page open", description: "SECRET-DETAIL", howToFix: "SECRET-FIX" }] as never[];
-    await writeSummary({ kind: "website", value: "settle.ng" }, results, { ai });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.user).toContain("Admin page open");
-    expect(calls[0]!.user).not.toContain("SECRET-DETAIL");
-    expect(calls[0]!.user).not.toContain("SECRET-FIX");
-  });
-
-  it("falls back to a plain count summary when the AI is unavailable", async () => {
-    expect((await writeSummary({ kind: "website", value: "settle.ng" }, [], { ai: null })).summary).toContain("didn't find any problems");
-    expect(defaultSummary({ value: "x.ng" }, [{ severity: "critical", title: "a" }, { severity: "low", title: "b" }])).toContain("1 critical, 1 low");
+    const summary = reportSummary({ value: "settle.ng" }, results);
+    expect(summary).toContain("1 high");
+    expect(summary).not.toContain("SECRET");
+    expect(reportSummary({ value: "settle.ng" }, [])).toContain("didn't find any problems");
+    expect(reportSummary({ value: "x.ng" }, [{ severity: "critical", title: "a" }, { severity: "low", title: "b" }])).toContain("1 critical, 1 low");
   });
 });

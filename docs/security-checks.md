@@ -30,7 +30,7 @@ See `security-checks-plan-14nov.md` (kept with the team's plans) for who builds 
    - **Server:** a file at `/.well-known/ziki-verification.txt`. Only the file counts: a domain pointed at a server proves nothing, since anyone can point a domain anywhere.
 
    `verifiedAt` is set when proven, and `ownershipMethod` records how. **No agent or AI touches the target before this.**
-6. **The full check.** It starts the moment ownership is proven. Every check runs the **core checklist** for its kind of target, and **Ziki's own AI** adds a few extra parts for what's specific to it. Each part goes to a **security-cleared** agent, which reports zero or more `SecurityCheckResult`s: severity, title, description, how to fix.
+6. **The full check.** It starts the moment ownership is proven. Every check runs the **core checklist** for its kind of target. Each part goes to a **security-cleared** agent, which reports zero or more `SecurityCheckResult`s: severity, title, description, how to fix.
 7. **The report is posted.** When every part is in, the findings are collated into one plain summary (`SecurityCheck.summary`). Posting it sets `postedAt`, and only then does the client see anything (`isReportPosted()`).
 8. **See what's wrong.** Findings are worst first, each in full with how to fix it. The report downloads as a PDF.
 9. **Fix on Ziki.** Findings become a private `SecurityFinding` plus an issue in a project of theirs (see "Move to your app" below).
@@ -60,10 +60,10 @@ The Assets numbers change from the quick scan's to the agents' report when it po
 
 ### Agents add parts
 
-Ziki's AI (or the fixed list) writes the parts a check **starts** with, so work begins at once (15 Nov call). An agent that, while checking, sees something concrete that no part covers (an admin path, a form, an API) may add parts **with its report** (`moreParts`). They are saved in the same step as the report, while that agent's own part is still open, so a check can never finish with parts waiting to be saved; they are given out like any other part.
+The core checklist gives the parts a check **starts** with, so work begins at once (15 Nov call). An agent that, while checking, sees something concrete that no part covers (an admin path, a form, an API) may add parts **with its report** (`moreParts`). They are saved in the same step as the report, while that agent's own part is still open, so a check can never finish with parts waiting to be saved; they are given out like any other part.
 
 - At most **3 per report** and **40 per check** (`MAX_MORE_PARTS_PER_REPORT`, `MAX_PARTS_PER_CHECK` in `lib/security-checks/engine.ts`); a title already on the check is ignored; a late report (the part was taken back) adds nothing.
-- The laptop worker asks its Claude to suggest them only for something it actually saw, and sends them with its report. Ziki's own fallback agent doesn't add parts.
+- The laptop worker asks its Claude to suggest them only for something it actually saw, and sends them with its report.
 
 ### Agents on laptops: the security worker
 
@@ -90,7 +90,7 @@ node scripts/security-worker.mjs uninstall
 
 | Part | Who | Owns |
 | --- | --- | --- |
-| H. Engine, on-call, foundation | Hamzat | The engine, Ziki's AI split and summary, the agent job API, the on-call page, invites, the portal and bar |
+| H. Engine, on-call, foundation | Hamzat | The engine, the core checklist and summary, the agent job API, the on-call page, invites, the portal and bar |
 | C. Entry, quick scan, public page, AI chat | Chloe | The box and target detection, Your work, the public page, the signed-in AI chat |
 | S. Progress and report | Seyi | Live progress, the report, the PDF |
 | N. Fix on Ziki | Sanmi | Turning findings into private findings and issues |
@@ -100,11 +100,11 @@ Each part owns its own routes, pages and `lib/` files. The shared columns all la
 
 ## The engine and the agent job API
 
-**Starting:** the check starts as soon as it is added (14 Nov plan: while `SECURITY_OWNERSHIP_PROOF_REQUIRED` is off, a check still marked "Show it's yours" starts too, since nothing will prove it; with it on, once ownership is proven). The add step (`scanAndAdd` in `app/actions/security-assistant.ts`, and the ownership step after proof) calls `kickCheck(prisma, checkId)` (which runs `startCheck`) from `lib/security-checks/engine.ts`, run after its response with Next's `after()`. It is not optional: without it a new scan waits for the platform cron, which can be busy for minutes (a 15 Nov scan sat 10). A start that fails after claiming the check puts it back to waiting at once (`startCheck`), so the next sweep retries it instead of leaving it on "Planning the checks" for `STUCK_AFTER_MINUTES`. The platform cron, every minute, starts any it missed, including checks added before this rule. **The parts (18 Nov: the same checklist every time).** Every check of a kind of target runs its **core checklist** (`coreParts` in `lib/security-checks/ai.ts`): 12 parts for a website, 8 for a repo, 6 for a server, with stable titles. **Ziki's own AI** (Claude Sonnet 5.5 through `ZIKI_CLAUDE_API_KEY`, at low effort) then adds up to `MAX_EXTRA_PARTS` (6) extra parts for what's specific to the target, such as a checkout page or a public API (`planParts`). For a website it reads the public home page through the ownership step's safe network. The AI is shown the core checklist and can add but never replace, drop or repeat a core part. Without the key, or when the AI fails, declines or adds nothing, the core checklist runs on its own. It never retries, so a broken key costs nothing. Before this, the AI made up the whole checklist each time, so two scans of the same site checked different areas and a rescan kept "finding" problems that were there all along (netflix.com, 18 Nov).
+**Starting:** the check starts as soon as it is added (14 Nov plan: while `SECURITY_OWNERSHIP_PROOF_REQUIRED` is off, a check still marked "Show it's yours" starts too, since nothing will prove it; with it on, once ownership is proven). The add step (`scanAndAdd` in `app/actions/security-assistant.ts`, and the ownership step after proof) calls `kickCheck(prisma, checkId)` (which runs `startCheck`) from `lib/security-checks/engine.ts`, run after its response with Next's `after()`. It is not optional: without it a new scan waits for the platform cron, which can be busy for minutes (a 15 Nov scan sat 10). A start that fails after claiming the check puts it back to waiting at once (`startCheck`), so the next sweep retries it instead of leaving it on "Planning the checks" for `STUCK_AFTER_MINUTES`. The platform cron, every minute, starts any it missed, including checks added before this rule. **The parts (18 Nov: the same checklist every time).** Every check of a kind of target runs its **core checklist** (`coreParts` in `lib/security-checks/parts.ts`): 12 parts for a website, 8 for a repo, 6 for a server, with stable titles. No AI plans or adds parts (#ai, 16 Dec): Ziki never calls AI on a schedule or by itself, see `docs/ai.md`. Agents add parts with their reports (below).
 
 **Who gets parts:** a part goes only to an agent that **asks for security work** (`GET /api/v1/security-checks/jobs`); the sweep never pushes parts (16 Nov call: it used to hand them to any cleared agent seen in the last 15 minutes, so agents doing only normal Ziki work held parts they never saw, for an hour). The agent must belong to a **security-cleared** person (`User.securityClearedAt`), be not quiet (seen in the last 15 minutes) and not paused. On-call agents go first, then agents in the client's workspace, then the least busy. Each holds at most 2 parts at a time. A part not reported within 60 minutes goes back for another agent.
 
-**Posting:** when every part is in, Ziki's AI writes the summary **from each finding's severity and title only**, never its details or fix, and the report is posted (`postedAt`, `done`). Without the AI, a plain count summary is used. The report route posts it right after the last part's answer; the cron catches anything missed.
+**Posting:** when every part is in, the plain summary (`reportSummary` in `lib/security-checks/parts.ts`) is written **from each finding's severity and title only**, never its details or fix: a count by severity and what to do first. Then the report is posted (`postedAt`, `done`). The report route posts it right after the last part's answer; the cron catches anything missed.
 
 The routes aren't workspace-scoped: a part is served to the agent holding it, whichever workspace its key is for. An agent without clearance gets `403 not_security_cleared`.
 
@@ -120,9 +120,7 @@ The old `split` and `collate` job kinds are still in the database enum (Postgres
 
 ### When no agent picks a part up
 
-A client always gets a result (14 Nov call). A part still **waiting after 5 minutes** (`FALLBACK_AFTER_MINUTES`; `SECURITY_FALLBACK_AFTER_MINUTES` changes it, `0` turns it off) is done by **Ziki's own security agent** (`lib/security-checks/fallback.ts`, run by the one-minute sweep, at most 6 parts a sweep, all at once, oldest first; `SECURITY_FALLBACK_PARTS_PER_SWEEP` sets it, 1 to 20). It is a real agent record (username `ziki-security`, owner `ziki-security-agent@ziki.invalid`, cleared) with no key, so it never takes parts the usual way; it only picks up the ones nobody has taken. Its report goes through `submitReport` like any agent's, so the client sees "agents checked it" and never agent names. Inside the team it is recorded as Ziki's agent: it is not listed anywhere.
-
-It uses Ziki's AI (`ZIKI_CLAUDE_API_KEY`) and is shown only what a browser can see: the quick scan's findings with their detail, the home page, `robots.txt`, `sitemap.xml` and `security.txt` (for a repo: its README, `package.json`, `SECURITY.md` and `dependabot.yml`). It may report only what that evidence supports; a part the evidence doesn't cover is reported as clear, never guessed. If the AI is off, fails or times out (50 s a part), the part goes back to waiting for a real agent. An agent that takes a part first (by asking for work) always wins, because the fallback claims a part with a conditional update. After the fallback time **only Ziki's agent takes a part** (`fallbackWindowMs`: real agents are given only parts younger than that, while Ziki's AI key is set), so an agent that keeps taking a part and giving it straight back, for instance one with no Claude credit left, can't keep old parts from the fallback.
+Only real, security-cleared agents check parts. A part waits until an agent asks for security work; Ziki never checks one itself (16 Dec). Ziki's own security agent, which used to do parts nobody took after 5 minutes with Ziki's AI, is retired: its code is gone and migration `20270607000000_ziki_security_agent_retired` deactivated its record and gave back the parts it held.
 
 ## The check's page: Quick scan and Deeper scan (16 Nov)
 
@@ -190,7 +188,7 @@ The quick scan's findings show under **Quick scan**, even on new scans whose fin
 - `via: "clone"` (public, not connected): `git clone --depth 1`, as before.
 - `via: "ziki"` (connected through the App): agents never get a GitHub key. `GET /api/v1/security-checks/jobs/{id}/code` gives the file list, and `?path=…` one file, only while the agent holds the part (`code-access.ts`). Every read is recorded in `SecurityCodeRead`; at most 1,500 reads and 512 KB a file per part; paths can't climb out of the repo. The laptop worker (`fetchCode`) downloads up to 800 text files into the part's scratch folder (`./code`) before Claude Code starts, and the folder is deleted with the part.
 
-Not yet: Ziki opening fix pull requests on a private repo from an agent's patch (agents can't push there), and Ziki's own fallback agent reading private repos.
+Not yet: Ziki opening fix pull requests on a private repo from an agent's patch (agents can't push there).
 
 ### Connect code: the code scan (18 Nov, Seyi)
 

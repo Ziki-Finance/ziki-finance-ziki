@@ -1,7 +1,5 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { logger } from "@/lib/logger";
+import { askClaude, type AiRequest } from "@/lib/ai";
 import { loadPrompt } from "@/lib/prompts";
 
 /**
@@ -11,12 +9,10 @@ import { loadPrompt } from "@/lib/prompts";
  * server or GitHub repo to check. It creates nothing: the caller adds the
  * site and leads the client to "Show it's yours".
  *
- * Uses Ziki's existing Claude setup (ZIKI_CLAUDE_API_KEY, as the idea chat
- * does) with Claude Sonnet 5.5 at low effort: short replies, cheap. Refusals
- * fall back server-side to another model. Without the key, or on any failure,
- * it returns null and the caller asks for the address plainly.
+ * Each answer is one Claude call through lib/ai.ts (#ai), charged to the
+ * organisation for the person asking. Without a key or allowance, or on any
+ * failure, it returns null and the caller asks for the address plainly.
  */
-const MODEL = "claude-sonnet-5-5";
 
 /** Most turns of history sent to the model; older ones are dropped. */
 export const ASSISTANT_HISTORY_MAX = 12;
@@ -39,79 +35,55 @@ const Reply = z.object({
 });
 
 
+/** Who is asking, when: the access organisation and the signed-in person, at the moment the action began. */
+export type AssistantRequest = Pick<AiRequest, "actor" | "requestedAt">;
+
+/** The conversation as the model takes it: the last turns, trimmed, starting and ending with the client. Null if it can't. */
+function modelTurns(history: AssistantTurn[], max: number): { role: "user" | "assistant"; content: string }[] | null {
+  const turns = history
+    .filter((turn) => turn.text.trim())
+    .slice(-max)
+    .map((turn) => ({ role: turn.role, content: turn.text.slice(0, ASSISTANT_MESSAGE_MAX) }));
+  while (turns.length && turns[0].role !== "user") turns.shift();
+  return turns.length && turns[turns.length - 1].role === "user" ? turns : null;
+}
+
 /**
  * Ask the assistant for its next reply, or null if it can't answer now.
  * `scans` is what's known about the client's own scans (scansContextNote): one
  * line each, counts only, read on the server.
  */
-export async function askSecurityAssistant(history: AssistantTurn[], scans = ""): Promise<AssistantReply | null> {
-  const apiKey = process.env.ZIKI_CLAUDE_API_KEY?.trim();
-  const turns = history
-    .filter((turn) => turn.text.trim())
-    .slice(-ASSISTANT_HISTORY_MAX)
-    .map((turn) => ({ role: turn.role, content: turn.text.slice(0, ASSISTANT_MESSAGE_MAX) }));
-  // The model needs the conversation to start with the client.
-  while (turns.length && turns[0].role !== "user") turns.shift();
-  if (!apiKey || turns.length === 0 || turns[turns.length - 1].role !== "user") return null;
-
-  const client = new Anthropic({ apiKey, timeout: 20_000, maxRetries: 1 });
-  try {
-    const response = await client.beta.messages.parse({
-      model: MODEL,
-      max_tokens: 1000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low", format: betaZodOutputFormat(Reply) },
+export async function askSecurityAssistant(history: AssistantTurn[], scans: string, request: AssistantRequest): Promise<AssistantReply | null> {
+  const messages = modelTurns(history, ASSISTANT_HISTORY_MAX);
+  if (!messages) return null;
+  const outcome = await askClaude(
+    { ...request, purpose: "security_assistant", where: "security-assistant" },
+    {
       system: `${loadPrompt("security-assistant")}\n\nThe client's scans:\n${scans.trim() || "None yet."}`,
-      messages: turns,
-    });
-    if (response.stop_reason === "refusal" || response.stop_reason === "max_tokens") return null;
-    const parsed = response.parsed_output;
-    if (!parsed?.reply.trim()) return null;
-    return { reply: parsed.reply.trim().slice(0, 500), target: parsed.target?.trim() || null };
-  } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) {
-      logger.error("[security-assistant] ZIKI_CLAUDE_API_KEY was rejected.");
-    } else if (error instanceof Anthropic.RateLimitError) {
-      logger.warn("[security-assistant] Claude rate limit reached.");
-    } else if (error instanceof Anthropic.APIError) {
-      logger.error(`[security-assistant] Claude API error ${error.status}.`);
-    } else {
-      logger.error("[security-assistant] The assistant failed.", error);
-    }
-    return null;
-  }
+      messages,
+      schema: Reply,
+      maxTokens: 1000,
+    },
+  );
+  if (outcome.status !== "ok" || !outcome.value.reply.trim()) return null;
+  return { reply: outcome.value.reply.trim().slice(0, 500), target: outcome.value.target?.trim() || null };
 }
 
+const SiteAnswer = z.object({ answer: z.string().describe("The answer to the client's question, in plain text.") });
 
 /** Answer a question about one site's scan, from the saved history and what's known about the site, or null. */
-export async function askAboutSite(history: AssistantTurn[], context: string): Promise<string | null> {
-  const apiKey = process.env.ZIKI_CLAUDE_API_KEY?.trim();
-  const turns = history
-    .filter((turn) => turn.text.trim())
-    .slice(-20)
-    .map((turn) => ({ role: turn.role, content: turn.text.slice(0, ASSISTANT_MESSAGE_MAX) }));
-  while (turns.length && turns[0].role !== "user") turns.shift();
-  if (!apiKey || turns.length === 0 || turns[turns.length - 1].role !== "user") return null;
-
-  const client = new Anthropic({ apiKey, timeout: 20_000, maxRetries: 1 });
-  try {
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 600,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low" },
+export async function askAboutSite(history: AssistantTurn[], context: string, request: AssistantRequest): Promise<string | null> {
+  const messages = modelTurns(history, 20);
+  if (!messages) return null;
+  const outcome = await askClaude(
+    { ...request, purpose: "security_site_chat", where: "security-assistant.site" },
+    {
       system: `${loadPrompt("security-site-assistant")}\n\nWhat's known about this site:\n${context}`,
-      messages: turns,
-    });
-    if (response.stop_reason === "refusal") return null;
-    const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("").trim();
-    return text ? text.slice(0, 1200) : null;
-  } catch (error) {
-    if (error instanceof Anthropic.APIError) logger.error(`[security-assistant] site chat: Claude API error ${error.status}.`);
-    else logger.error("[security-assistant] site chat failed.", error);
-    return null;
-  }
+      messages,
+      schema: SiteAnswer,
+      maxTokens: 600,
+    },
+  );
+  const text = outcome.status === "ok" ? outcome.value.answer.trim() : "";
+  return text ? text.slice(0, 1200) : null;
 }
-

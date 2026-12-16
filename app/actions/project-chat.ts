@@ -17,6 +17,7 @@ const CHAT_RATE_LIMIT = { max: 120, windowMs: 60 * 60 * 1000 };
  * its tools set: the page keeps the conversation, and files any idea the reply hands back.
  */
 export async function askProjectChatAction(slug: ProjectRef, history: unknown): Promise<ProjectChatAnswer> {
+  const requestedAt = new Date();
   const [org, projectSlug] = slug.split("/");
   const context = await requireProject(org, projectSlug);
   if (!context.canContribute) return { ok: false, error: "You can't post in this project." };
@@ -38,7 +39,7 @@ export async function askProjectChatAction(slug: ProjectRef, history: unknown): 
     userId: context.user.id,
     canEdit: context.isOrgAdmin,
     project,
-  });
+  }, requestedAt);
   if (answer.ok && answer.changed.length) revalidatePath("/", "layout");
   return answer;
 }

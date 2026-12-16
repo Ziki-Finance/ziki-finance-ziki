@@ -55,7 +55,9 @@ COPY --from=builder --chown=node:node /app/scripts ./scripts
 COPY --from=builder --chown=node:node /app/prompts ./prompts
 COPY --from=deps --chown=node:node /opt/prisma-cli /opt/prisma-cli
 RUN mkdir -p ./node_modules/.bin \
-    && ln -s /opt/prisma-cli/node_modules/.bin/prisma ./node_modules/.bin/prisma
+    && ln -s /opt/prisma-cli/node_modules/.bin/prisma ./node_modules/.bin/prisma \
+    && mkdir -p ./logs && chown node:node ./logs
+# ./logs holds the AI usage log (docs/ai.md); set AI_USAGE_LOG to a mounted volume to keep it across deploys.
 
 EXPOSE 3000
 

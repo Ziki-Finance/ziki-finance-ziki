@@ -227,11 +227,14 @@ export function projectChatPrompt(context: ProjectChatContext): string {
   });
 }
 
-/** Ziki's reply in the project chat, whose last turn is the person's. */
-export async function askProjectChat(turns: MarketingTurn[], context: ProjectChatContext): Promise<ProjectChatAnswer> {
+/**
+ * Ziki's reply in the project chat, whose last turn is the person's. Each step is charged to the organisation, for the
+ * person asking; `requestedAt` is when they sent it.
+ */
+export async function askProjectChat(turns: MarketingTurn[], context: ProjectChatContext, requestedAt: Date): Promise<ProjectChatAnswer> {
   if (turns.at(-1)?.role !== "user") return { ok: false, error: "Say something first." };
   const answer = await runAssistant({
-    label: "project-chat",
+    request: { actor: { organisationId: context.organisationId, userId: context.userId }, purpose: "project_chat", where: "project-chat", requestedAt },
     system: projectChatPrompt(context),
     turns,
     tools: PROJECT_CHAT_TOOLS,
